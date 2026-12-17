@@ -1,0 +1,14 @@
+name: ✨ 功能建议
+description: 想让岁时多做一件事
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: 你希望它怎么工作？
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: 使用场景

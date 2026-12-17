@@ -1,0 +1,187 @@
+<div align="center">
+
+<img src="Resources/icon-1024.png" width="128" alt="岁时">
+
+# 岁时
+
+**为中国人设计的 Mac 菜单栏万年历**
+
+周一开头 · 农历节气 · 法定假日「休」「班」 · 每日记录 · 工作日计算
+
+[![Release](https://img.shields.io/github/v/release/Panmax/suishi?color=B9442F&label=%E6%9C%80%E6%96%B0%E7%89%88)](https://github.com/Panmax/suishi/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Panmax/suishi/total?color=3E7560&label=%E4%B8%8B%E8%BD%BD)](https://github.com/Panmax/suishi/releases)
+[![Stars](https://img.shields.io/github/stars/Panmax/suishi?color=D49A3A&label=Stars)](https://github.com/Panmax/suishi/stargazers)
+[![CI](https://img.shields.io/github/actions/workflow/status/Panmax/suishi/ci.yml?branch=main&label=CI)](https://github.com/Panmax/suishi/actions/workflows/ci.yml)
+[![Holidays](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FPanmax%2Fsuishi%2Fmain%2Fdata%2Fholidays.json&query=%24.coverage&label=%E6%B3%95%E5%AE%9A%E5%81%87%E6%97%A5%E5%B7%B2%E6%94%B6%E5%BD%95%E8%87%B3&suffix=%20%E5%B9%B4&color=B9442F)](data/holidays.json)
+<br>
+[![macOS](https://img.shields.io/badge/macOS-14%2B-22201C?logo=apple&logoColor=white)](#安装)
+[![Swift](https://img.shields.io/badge/SwiftUI-native-F05138?logo=swift&logoColor=white)](Sources)
+[![Universal](https://img.shields.io/badge/Apple%20%E8%8A%AF%E7%89%87%20%2B%20Intel-universal-3E5C76)](#安装)
+[![License](https://img.shields.io/github/license/Panmax/suishi?color=7B4F72&label=%E8%AE%B8%E5%8F%AF)](LICENSE)
+
+<img src="docs/hero.png" width="900" alt="岁时截图">
+
+</div>
+
+---
+
+## 为什么做岁时
+
+macOS 自带的日历缺农历、缺节气、缺调休，周日开头；网页万年历塞进菜单栏又不能做标记、写记录。岁时只做一件事：**让你点一下菜单栏，就看清今天、这个月和下一个假期**，顺手记一笔。
+
+> 颜色只表达一件事：**红色 = 不用上班**。周末和法定假日是红的；调休上班的周末会变回黑色，并盖一个小小的「班」字。
+
+## 功能
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 📅 一眼看懂的月历
+- 周一开头，按需 4–6 行
+- 农历、二十四节气、传统节日、公历节日
+- 法定假日 **休**、调休 **班**，整块着色
+- 初一显示月份名（冬月、腊月、闰六月…）
+- 可选 ISO 周数、洋节开关、南北方小年
+
+</td>
+<td width="50%" valign="top">
+
+### 🔎 每一天的细节
+- 农历全称、月大 / 月小、干支、生肖、星座
+- 距下一节气、距下一个假期还有几天
+- 正在放假时显示「还剩几天」
+- 数九、三伏第几天
+- 黄历宜忌、冲煞、星宿（可关闭）
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### ✍️ 记录与标记
+- 每天一段记录，自动保存
+- 朱砂 / 藤黄 / 竹青 / 黛蓝 / 紫檀 五色标记
+- 「全部记录」按即将到来 / 过去分组，可搜索
+- JSON 导入导出，与网页版格式兼容
+
+</td>
+<td valign="top">
+
+### ⌨️ 顺手
+- 全局快捷键 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> 随时呼出
+- <kbd>⇧</kbd>+点击另一天：间隔天数 + 工作日（含调休）
+- 键盘翻月 / 翻年 / 移动日期，触控板滑动翻月
+- 浅色 / 深色 / 跟随系统，登录时自动打开
+- 原生 SwiftUI，不占 Dock；空闲时 CPU 0%、内存约 60 MB
+
+</td>
+</tr>
+</table>
+
+## 截图
+
+| 春节调休 | 间隔与工作日 | 每日记录 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/spring-festival.png" width="260"> | <img src="docs/screenshots/range.png" width="260"> | <img src="docs/screenshots/note.png" width="260"> |
+| **全部记录** | **闰月与三伏** | **周数 · 深色** |
+| <img src="docs/screenshots/notes.png" width="260"> | <img src="docs/screenshots/leap.png" width="260"> | <img src="docs/screenshots/weekno-dark.png" width="260"> |
+| **年月跳转** | **设置** | **深色** |
+| <img src="docs/screenshots/picker.png" width="260"> | <img src="docs/screenshots/settings.png" width="260"> | <img src="docs/screenshots/dark.png" width="260"> |
+
+## 安装
+
+**下载**：到 [Releases](https://github.com/Panmax/suishi/releases/latest) 下载 `Suishi-x.y.z.zip`，解压后把「岁时」拖进「应用程序」。
+
+> 岁时没有做 Apple 公证。第一次打开时请 **右键 → 打开**，或者在终端执行：
+> ```bash
+> xattr -dr com.apple.quarantine /Applications/岁时.app
+> ```
+
+**从源码构建**（只需 Command Line Tools，不需要 Xcode）：
+
+```bash
+git clone https://github.com/Panmax/suishi.git && cd suishi
+./install.sh          # 构建 → 安装到 ~/Applications → 启动
+```
+
+> 菜单栏图标太多时，新图标可能被刘海或菜单栏管理工具藏起来：按住 <kbd>⌘</kbd> 把它拖到右侧，或者直接用 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd>。
+
+## 快捷键
+
+| 按键 | 作用 | 按键 | 作用 |
+| --- | --- | --- | --- |
+| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> | 呼出 / 收起（全局） | <kbd>T</kbd> | 回到今天 |
+| <kbd>←</kbd> <kbd>→</kbd> | 上 / 下个月 | <kbd>⏎</kbd> | 写记录 |
+| <kbd>⇧</kbd><kbd>←</kbd> <kbd>⇧</kbd><kbd>→</kbd> | 上 / 下一年 | <kbd>esc</kbd> | 退出编辑 → 关闭浮层 → 收起 |
+| <kbd>⌥</kbd><kbd>←</kbd> <kbd>⌥</kbd><kbd>→</kbd> | 前 / 后一天 | <kbd>⇧</kbd>+点击 | 计算间隔 |
+| <kbd>↑</kbd> <kbd>↓</kbd> | 前 / 后一周 | <kbd>⌘</kbd><kbd>,</kbd> | 设置 |
+
+右键菜单栏图标可以打开设置或退出。
+
+## 新一年的放假安排怎么来？
+
+国务院一般在每年 **11 月** 发布次年的放假安排。岁时不需要你升级 App：
+
+```mermaid
+flowchart LR
+    A["国务院办公厅<br/>节假日安排通知"] -->|当天| B["holiday-cn<br/>自动整理"]
+    B -->|每天 09:17<br/>GitHub Action| C["data/holidays.json<br/>校验 + 19 项测试"]
+    C -->|jsDelivr CDN<br/>GitHub 兜底| D["岁时.app<br/>每天检查一次"]
+    D --> E["本机缓存<br/>离线可用"]
+```
+
+- 内置数据覆盖 2001–2027 年，离线也能用；在线数据到了就自动替换对应年份
+- 同步任务会先跑完整测试，放假天数异常、日期不合法都会拒绝发布
+- 设置页可以看到「已收录至 20XX 年」，也能手动「立即检查」
+- 发现数据不对？[提一个日期数据 issue](https://github.com/Panmax/suishi/issues/new?template=data_error.yml)
+
+## 隐私
+
+- 记录只保存在本机：`~/Library/Application Support/Suishi/notes.json`
+- 唯一的网络请求是下载公开的 `holidays.json`，不带任何个人信息，没有统计、没有账号
+
+## 开发
+
+```bash
+./build.sh                          # 构建 build/岁时.app
+ARCHS="arm64 x86_64" ./build.sh     # universal
+node --test Tests/*.test.mjs        # 农历 / 节气 / 假期 / 工作日测试
+./snapshots.sh                      # 离屏渲染全部截图（不读写你的真实数据）
+```
+
+项目结构和约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。界面是 SwiftUI + AppKit；日历规则写在 [`Resources/shim.js`](Resources/shim.js)，通过 JavaScriptCore 运行，和测试用的是同一份代码。
+
+## 📊 项目数据
+
+| 农历范围 | 节气 | 节日规则 | 法定假日数据 | 自动化测试 |
+| :---: | :---: | :---: | :---: | :---: |
+| **1901 – 2099** | **24** | **29** | ![](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FPanmax%2Fsuishi%2Fmain%2Fdata%2Fholidays.json&query=%24.coverage&label=%E8%87%B3&suffix=%20%E5%B9%B4&color=B9442F) | **19 项** |
+
+<div align="center">
+
+![提交活跃度](https://img.shields.io/github/commit-activity/m/Panmax/suishi?label=%E6%9C%AC%E6%9C%88%E6%8F%90%E4%BA%A4&color=3E5C76)
+![最近提交](https://img.shields.io/github/last-commit/Panmax/suishi?label=%E6%9C%80%E8%BF%91%E6%9B%B4%E6%96%B0&color=5E8C6A)
+![Issues](https://img.shields.io/github/issues/Panmax/suishi?label=Issues&color=D49A3A)
+![最新版下载](https://img.shields.io/github/downloads/Panmax/suishi/latest/total?label=%E6%9C%80%E6%96%B0%E7%89%88%E4%B8%8B%E8%BD%BD&color=3E7560)
+![代码体积](https://img.shields.io/github/languages/code-size/Panmax/suishi?label=%E4%BB%A3%E7%A0%81%E4%BD%93%E7%A7%AF&color=7B4F72)
+
+<a href="https://star-history.com/#Panmax/suishi&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Panmax/suishi&type=Date&theme=dark">
+    <img alt="Star History" src="https://api.star-history.com/svg?repos=Panmax/suishi&type=Date" width="640">
+  </picture>
+</a>
+
+<a href="https://github.com/Panmax/suishi/graphs/contributors"><img src="https://contrib.rocks/image?repo=Panmax/suishi" alt="贡献者"></a>
+
+</div>
+
+## 致谢
+
+- [6tail/lunar-javascript](https://github.com/6tail/lunar-javascript)（MIT）：农历、节气、干支、黄历算法
+- [NateScarlet/holiday-cn](https://github.com/NateScarlet/holiday-cn)（MIT）：从国务院通知自动整理的节假日数据
+
+## 许可
+
+[MIT](LICENSE) © 2026 Panmax

@@ -1,0 +1,22 @@
+name: 📅 日期数据有误
+description: 农历、节气、节日或放假调休与官方不一致
+labels: [data]
+body:
+  - type: input
+    id: date
+    attributes:
+      label: 日期
+      placeholder: 2027-02-05
+    validations:
+      required: true
+  - type: textarea
+    id: diff
+    attributes:
+      label: 岁时显示的内容 / 正确的内容
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: 依据（官方通知链接等）
+      placeholder: https://www.gov.cn/...

@@ -1,0 +1,315 @@
+import AppKit
+import SwiftUI
+import Carbon.HIToolbox
+import Combine
+import UniformTypeIdentifiers
+
+/// Opt-in debug log: `defaults write app.suishi.calendar debug -bool true` → /tmp/suishi-debug.log
+func dlog(_ s: String) {
+    guard UserDefaults.standard.bool(forKey: "debug") else { return }
+    let line = "\(Date().timeIntervalSince1970) \(s)\n"
+    if let h = FileHandle(forWritingAtPath: "/tmp/suishi-debug.log") { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); h.closeFile() }
+    else { try? line.write(toFile: "/tmp/suishi-debug.log", atomically: true, encoding: .utf8) }
+}
+
+final class SuishiPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    static weak var shared: AppDelegate?
+    let model = AppModel()
+    var statusItem: NSStatusItem!
+    var panel: SuishiPanel!
+    var hotKeyRef: EventHotKeyRef?
+    var keepOpen = false          // true while a save/open dialog is up
+    var bag = Set<AnyCancellable>()
+    var lastHide = Date.distantPast
+    var wheelLock = Date.distantPast
+    var outsideMonitor: Any?
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        AppDelegate.shared = self
+        model.applyTheme()
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let b = statusItem.button {
+            b.target = self
+            b.action = #selector(statusClicked(_:))
+            b.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        model.onMenuChange = { [weak self] in self?.updateStatusItem() }
+        model.onHotkeyChange = { [weak self] in self?.registerHotkey() }
+        updateStatusItem()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let b = self?.statusItem.button, let w = b.window else { return }
+            NSLog("Suishi status item frame=\(NSStringFromRect(w.frame)) visible=\(self?.statusItem.isVisible ?? false)")
+        }
+
+        panel = SuishiPanel(contentRect: NSRect(x: 0, y: 0, width: PANEL_W, height: PANEL_H),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.delegate = self
+        let host = NSHostingView(rootView: RootView(model: model))
+        host.frame = NSRect(x: 0, y: 0, width: PANEL_W, height: PANEL_H)
+        panel.contentView = host
+
+        installKeyMonitor()
+        registerHotkey()
+        model.$selected.removeDuplicates().dropFirst().sink { [weak self] _ in
+            guard let self else { return }
+            self.focusTickSeen = self.model.focusTick
+            self.blurSoon()
+        }.store(in: &bag)
+
+        // holiday data: check shortly after launch, then hourly (actual download at most once per ~20h)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.model.holidaySync.check(force: false) }
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.model.holidaySync.check(force: false) }
+
+        // day rollover / wake from sleep
+        Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.model.refreshDay() }
+        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in self?.model.refreshDay() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.model.refreshDay() }
+    }
+
+    func applicationWillTerminate(_ n: Notification) { model.writeNotes() }
+
+    // MARK: status item
+
+    func updateStatusItem() {
+        guard let b = statusItem?.button else { return }
+        let t = YMD.today
+        let lab = model.engine.label(t)
+        let icon = Self.calendarIcon(day: t.d)
+        b.font = NSFont.menuBarFont(ofSize: 0)
+        switch model.menuStyle {
+        case .icon:
+            b.image = icon; b.title = ""; b.imagePosition = .imageOnly
+        case .iconLunar:
+            b.image = icon; b.title = " " + (lab?.day ?? ""); b.imagePosition = .imageLeading
+        case .dateLunar:
+            b.image = nil; b.title = "\(t.m)月\(t.d)日 \(lab?.day ?? "")"; b.imagePosition = .noImage
+        case .full:
+            b.image = nil; b.title = "\(t.m)月\(t.d)日 \(lab?.week ?? "") \(lab?.full ?? "")"; b.imagePosition = .noImage
+        }
+        b.toolTip = "\(t.y)年\(t.m)月\(t.d)日 \(lab?.week ?? "") · \(lab?.full ?? "")"
+    }
+
+    static func calendarIcon(day: Int) -> NSImage {
+        let img = NSImage(size: NSSize(width: 17, height: 16), flipped: false) { _ in
+            let body = NSRect(x: 1, y: 0.75, width: 15, height: 14)
+            let path = NSBezierPath(roundedRect: body, xRadius: 3.2, yRadius: 3.2)
+            NSColor.black.setStroke(); NSColor.black.setFill()
+            path.lineWidth = 1.2; path.stroke()
+            NSGraphicsContext.saveGraphicsState()
+            path.addClip()
+            NSRect(x: 0, y: 11.2, width: 17, height: 5).fill()
+            NSGraphicsContext.restoreGraphicsState()
+            let s = "\(day)" as NSString
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 8.8, weight: .semibold)
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
+            let sz = s.size(withAttributes: attrs)
+            s.draw(at: NSPoint(x: body.midX - sz.width / 2, y: 1.6 + (9.6 - sz.height) / 2), withAttributes: attrs)
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
+
+    @objc func statusClicked(_ sender: NSStatusBarButton) {
+        if NSApp.currentEvent?.type == .rightMouseUp { showMenu(); return }
+        togglePanel()
+    }
+
+    func showMenu() {
+        let m = NSMenu()
+        m.addItem(withTitle: "打开岁时", action: #selector(openFromMenu), keyEquivalent: "").target = self
+        m.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        m.addItem(.separator())
+        m.addItem(withTitle: "退出岁时", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        statusItem.menu = m
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+    @objc func openFromMenu() { showPanel() }
+    @objc func openSettings() { model.overlay = .settings; showPanel() }
+
+    // MARK: panel
+
+    func togglePanel() {
+        dlog("toggle visible=\(panel.isVisible)")
+        if panel.isVisible { hidePanel() }
+        else if Date().timeIntervalSince(lastHide) > 0.25 { showPanel() }   // click on icon that just closed it
+    }
+
+    func showPanel() {
+        model.refreshDay()
+        if !panel.isVisible && model.rangeEnd == nil && model.overlay == .none {
+            // reopening jumps back to today, like the system clock calendar
+            if model.selected != model.today || model.viewY != model.today.y || model.viewM != model.today.m { model.goToday() }
+        }
+        positionPanel()
+        focusTickSeen = model.focusTick
+        NSApp.activate()
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeKey()
+        panel.invalidateShadow()
+        blurSoon()
+        dlog("show key=\(panel.isKeyWindow) active=\(NSApp.isActive)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in dlog("show+0.3 key=\(self?.panel.isKeyWindow ?? false) active=\(NSApp.isActive) fr=\(String(describing: self?.panel.firstResponder))") }
+        if outsideMonitor == nil {
+            outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                guard let self, !self.keepOpen else { return }
+                self.hidePanel()
+            }
+        }
+    }
+
+    /// Keep keyboard navigation alive: the note editor only gets focus on ⏎ or a click.
+    func blurSoon() {
+        for delay in [0.0, 0.05, 0.2] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.model.focusTick == self.focusTickSeen else { return }
+                if self.panel.firstResponder is NSTextView, self.model.overlay == .none { self.panel.makeFirstResponder(nil) }
+            }
+        }
+    }
+    var focusTickSeen = 0
+
+    func hidePanel() {
+        guard panel.isVisible else { return }
+        dlog("hide \(Thread.callStackSymbols.prefix(4).joined(separator: " | "))")
+        panel.orderOut(nil)
+        lastHide = Date()
+        model.writeNotes()
+        if let m = outsideMonitor { NSEvent.removeMonitor(m); outsideMonitor = nil }
+    }
+
+    func positionPanel() {
+        var anchor: NSRect
+        if let b = statusItem.button, let w = b.window {
+            anchor = w.convertToScreen(b.convert(b.bounds, to: nil))
+        } else {
+            let s = NSScreen.main!.visibleFrame
+            anchor = NSRect(x: s.maxX - 200, y: s.maxY, width: 0, height: 0)
+        }
+        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) } ?? NSScreen.main!
+        let vf = screen.visibleFrame
+        var x = anchor.midX - PANEL_W / 2
+        x = min(max(x, vf.minX + 8), vf.maxX - PANEL_W - 8)
+        let y = min(anchor.minY, vf.maxY) - PANEL_H - 6
+        panel.setFrame(NSRect(x: x, y: y, width: PANEL_W, height: PANEL_H), display: true)
+    }
+
+    func windowDidResignKey(_ n: Notification) {
+        dlog("resignKey keepOpen=\(keepOpen)")
+        if !keepOpen { hidePanel() }
+    }
+
+    // MARK: keyboard & wheel
+
+    func installKeyMonitor() {
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] e in
+            guard let self, self.panel.isVisible, e.window === self.panel || e.window == nil else { return e }
+            return self.handleKey(e) ? nil : e
+        }
+        NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { [weak self] e in
+            guard let self, self.panel.isVisible, e.window === self.panel, self.model.hoverGrid, self.model.overlay == .none else { return e }
+            let dy = e.scrollingDeltaY
+            if !e.momentumPhase.isEmpty { return nil }
+            if abs(dy) < (e.hasPreciseScrollingDeltas ? 6 : 0.5) || Date() < self.wheelLock { return nil }
+            self.wheelLock = Date().addingTimeInterval(e.hasPreciseScrollingDeltas ? 0.45 : 0.15)
+            self.model.go(months: dy > 0 ? -1 : 1)
+            return nil
+        }
+    }
+
+    func handleKey(_ e: NSEvent) -> Bool {
+        dlog("key code=\(e.keyCode) chars=\(e.charactersIgnoringModifiers ?? "") fr=\(String(describing: panel.firstResponder))")
+        let editing = panel.firstResponder is NSTextView
+        let flags = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains(.command) {
+            if e.charactersIgnoringModifiers == "w" { hidePanel(); return true }
+            if e.charactersIgnoringModifiers == "," { model.overlay = .settings; return true }
+            if e.charactersIgnoringModifiers == "q" { NSApp.terminate(nil); return true }
+            return false
+        }
+        if Int(e.keyCode) == kVK_Escape {
+            if editing { panel.makeFirstResponder(nil); return true }
+            if model.overlay != .none { model.overlay = .none; return true }
+            if model.rangeEnd != nil { model.rangeEnd = nil; return true }
+            hidePanel(); return true
+        }
+        if editing || model.overlay != .none { return false }
+        switch Int(e.keyCode) {
+        case kVK_LeftArrow:
+            if flags.contains(.shift) { model.go(years: -1) } else if flags.contains(.option) { model.move(days: -1) } else { model.go(months: -1) }
+        case kVK_RightArrow:
+            if flags.contains(.shift) { model.go(years: 1) } else if flags.contains(.option) { model.move(days: 1) } else { model.go(months: 1) }
+        case kVK_UpArrow: model.move(days: -7)
+        case kVK_DownArrow: model.move(days: 7)
+        case kVK_Return, kVK_ANSI_KeypadEnter: model.focusTick += 1
+        default:
+            if e.charactersIgnoringModifiers?.lowercased() == "t" { model.goToday() } else { return false }
+        }
+        return true
+    }
+
+    // MARK: hotkey ⌃⌥C
+
+    func registerHotkey() {
+        if let r = hotKeyRef { UnregisterEventHotKey(r); hotKeyRef = nil }
+        guard model.hotkey else { return }
+        struct Once { static var installed = false }
+        if !Once.installed {
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+                DispatchQueue.main.async { AppDelegate.shared?.togglePanel() }
+                return noErr
+            }, 1, &spec, nil, nil)
+            Once.installed = true
+        }
+        let id = EventHotKeyID(signature: OSType(0x5355_4953), id: 1)  // 'SUIS'
+        RegisterEventHotKey(UInt32(kVK_ANSI_C), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &hotKeyRef)
+    }
+
+    // MARK: export / import
+
+    func exportNotes() {
+        keepOpen = true; defer { keepOpen = false; panel.makeKeyAndOrderFront(nil) }
+        let p = NSSavePanel()
+        p.allowedContentTypes = [.json]
+        p.nameFieldStringValue = "岁时记录-\(YMD.today.key).json"
+        p.level = .popUpMenu + 1
+        NSApp.activate()
+        if p.runModal() == .OK, let url = p.url, let data = model.exportData() { try? data.write(to: url, options: .atomic) }
+    }
+
+    func importNotes() {
+        keepOpen = true; defer { keepOpen = false; panel.makeKeyAndOrderFront(nil) }
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.json]
+        p.level = .popUpMenu + 1
+        NSApp.activate()
+        guard p.runModal() == .OK, let url = p.url, let data = try? Data(contentsOf: url) else { return }
+        let n = model.importData(data)
+        let a = NSAlert()
+        a.messageText = n >= 0 ? "已导入 \(n) 条记录" : "文件格式不对"
+        a.window.level = .popUpMenu + 1
+        a.runModal()
+    }
+}
+
+let app = NSApplication.shared
+if CommandLine.arguments.contains("--snapshot") { Snapshot.run(CommandLine.arguments) }
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()

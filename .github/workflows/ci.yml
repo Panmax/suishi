@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 农历 / 节气 / 假期逻辑测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test Tests/*.test.mjs
+
+  build:
+    name: 构建 universal 岁时.app
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ARCHS="arm64 x86_64" ./build.sh
+      - name: Smoke test (off-screen render)
+        run: |
+          "build/岁时.app/Contents/MacOS/Suishi" --snapshot smoke.png --demo-notes
+          test -s smoke.png
+      - name: Package
+        run: ditto -c -k --keepParent "build/岁时.app" Suishi-dev.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Suishi-${{ github.sha }}
+          path: |
+            Suishi-dev.zip
+            smoke.png

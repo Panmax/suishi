@@ -1,0 +1,40 @@
+name: 同步法定节假日
+
+# 国务院通常在每年 11 月发布次年放假安排。这里每天检查一次，
+# 有新数据就更新 data/holidays.json —— 已安装的 岁时 会在 24 小时内自动拉取，无需升级 App。
+on:
+  schedule:
+    - cron: '17 1 * * *'   # 每天 09:17（北京时间）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch latest arrangements
+        run: node scripts/sync-holidays.mjs
+      - name: Validate
+        run: node --test Tests/*.test.mjs
+      - name: Commit & publish
+        run: |
+          if git diff --quiet -- data/holidays.json; then
+            echo "No change."; exit 0
+          fi
+          COVERAGE=$(node -p "require('./data/holidays.json').coverage")
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/holidays.json
+          git commit -m "data: 同步法定节假日安排（已收录至 ${COVERAGE} 年）"
+          git push
+          # Refresh the CDN copy that the app downloads
+          curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/data/holidays.json" || true
+      # GitHub pauses scheduled workflows after 60 days without repo activity; keep this one alive without dummy commits.
+      - uses: liskin/gh-workflow-keepalive@v1

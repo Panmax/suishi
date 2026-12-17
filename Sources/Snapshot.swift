@@ -1,0 +1,72 @@
+import AppKit
+import SwiftUI
+
+/// Off-screen renderer used for self-tests and README screenshots.
+/// Never touches the user's data: notes and settings go to a throw-away directory / defaults suite.
+///   Suishi --snapshot out.png [--date 2027-02-05] [--range 2027-01-29] [--overlay settings|notes|picker]
+///          [--dark] [--weekno] [--no-huangli] [--demo-notes] [--width 360]
+enum Snapshot {
+    static func run(_ args: [String]) -> Never {
+        func val(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        let out = val("--snapshot")!
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("suishi-snapshot-\(UUID().uuidString)")
+        AppModel.dataDirOverride = tmp
+        let suite = "app.suishi.snapshot.\(UUID().uuidString)"
+        AppModel.defaults = UserDefaults(suiteName: suite)!
+        defer { try? FileManager.default.removeItem(at: tmp); UserDefaults().removePersistentDomain(forName: suite) }
+
+        HolidaySync.enabled = false
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let dark = args.contains("--dark")
+        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+
+        let model = AppModel()
+        model.theme = dark ? "dark" : "light"
+        if args.contains("--weekno") { model.weekNo = true }
+        if args.contains("--no-huangli") { model.huangli = false }
+        if args.contains("--demo-notes") {
+            let t = YMD.today
+            model.setNote(t.adding(days: 7), text: "平安夜聚餐 · 订位 18:30\n记得带礼物", color: 1)
+            model.setNote(t.adding(days: 3), text: "周会：Q1 规划评审", color: 4)
+            model.setNote(t.adding(days: 12), text: "妈妈生日 🎂", color: 2)
+            model.setNote(t.adding(days: -4), text: "体检报告已出，复查血脂", color: 3)
+            model.setNote(t.adding(days: 19), text: "", color: 5)
+        }
+        if let d = val("--date").flatMap(YMD.init(key:)) { model.select(d) }
+        if let r = val("--range").flatMap(YMD.init(key:)) { model.select(r, shift: true) }
+        if let o = val("--note") { model.setNote(model.selected, text: o, color: Int(val("--color") ?? "1") ?? 1) }
+        switch val("--overlay") {
+        case "settings": model.overlay = .settings
+        case "notes": model.overlay = .notes
+        case "picker": model.overlay = .picker
+        default: break
+        }
+
+        let host = NSHostingView(rootView: RootView(model: model))
+        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        host.frame = NSRect(x: 0, y: 0, width: PANEL_W, height: PANEL_H)
+        let win = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        win.appearance = host.appearance
+        win.isOpaque = false
+        win.backgroundColor = .clear
+        win.contentView = host
+        win.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+        win.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        host.layoutSubtreeIfNeeded()
+        host.display()
+
+        let scale: CGFloat = 2
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(PANEL_W * scale), pixelsHigh: Int(PANEL_H * scale),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = host.bounds.size
+        NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
+            host.cacheDisplay(in: host.bounds, to: rep)
+        }
+        let png = rep.representation(using: .png, properties: [:])!
+        try! png.write(to: URL(fileURLWithPath: out))
+        print("wrote \(out)")
+        exit(0)
+    }
+}

@@ -1,0 +1,91 @@
+import Foundation
+import JavaScriptCore
+
+struct YMD: Hashable, Codable, Comparable {
+    var y: Int, m: Int, d: Int
+    var key: String { String(format: "%04d-%02d-%02d", y, m, d) }
+    init(_ y: Int, _ m: Int, _ d: Int) { self.y = y; self.m = m; self.d = d }
+    init?(key: String) {
+        let p = key.split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3 else { return nil }
+        self.init(p[0], p[1], p[2])
+    }
+    static var today: YMD {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
+        return YMD(c.year!, c.month!, c.day!)
+    }
+    var date: Date { Calendar(identifier: .gregorian).date(from: DateComponents(year: y, month: m, day: d))! }
+    func adding(days n: Int) -> YMD {
+        let dt = Calendar(identifier: .gregorian).date(byAdding: .day, value: n, to: date)!
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: dt)
+        return YMD(c.year!, c.month!, c.day!)
+    }
+    static func < (a: YMD, b: YMD) -> Bool { (a.y, a.m, a.d) < (b.y, b.m, b.d) }
+}
+
+struct Cell: Decodable, Identifiable {
+    let k: String, y: Int, m: Int, d: Int
+    let inMonth: Bool, sub: String, kind: String, hol: String, weekend: Bool, week: Int, tip: String
+    var id: String { k }
+    var ymd: YMD { YMD(y, m, d) }
+}
+struct MonthData: Decodable { let title: String, year: Int, gz: String, cells: [Cell] }
+struct Chip: Decodable, Hashable { let t: String, k: String }
+struct DayData: Decodable {
+    let header: String, rel: String, lunar: String, size: String, gz: String
+    let chips: [Chip], jq: [[String]], hol: [[String]], yi: [String], ji: [String], extra: String
+}
+struct RangeData: Decodable { let a: String, b: String, years: String, span: Int, total: Int, work: Int }
+struct LabelData: Decodable { let day: String, full: String, week: String, hol: String }
+struct NoteMeta: Decodable { let rel: String, lunar: String }
+struct HolidayInfo: Decodable { let years: [Int]?; let coverage: Int; let updated: String? }
+
+/// Runs lunar-javascript (MIT) + shim.js inside JavaScriptCore.
+final class LunarEngine {
+    private let ctx: JSContext
+    private let api: JSValue
+    private var monthCache: [String: MonthData] = [:]
+
+    init() {
+        ctx = JSContext()!
+        ctx.exceptionHandler = { _, e in NSLog("Suishi JS error: \(e?.toString() ?? "?")") }
+        for name in ["lunar.min", "shim"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "js"),
+                  let src = try? String(contentsOf: url, encoding: .utf8) else { fatalError("missing \(name).js") }
+            ctx.evaluateScript(src, withSourceURL: url)
+        }
+        api = ctx.objectForKeyedSubscript("SUISHI")
+    }
+
+    private func call<T: Decodable>(_ fn: String, _ args: [Any]) -> T? {
+        guard let s = api.invokeMethod(fn, withArguments: args)?.toString(), let data = s.data(using: .utf8) else { return nil }
+        do { return try JSONDecoder().decode(T.self, from: data) } catch { NSLog("Suishi decode \(fn): \(error)"); return nil }
+    }
+
+    func setOptions(intl: Bool, xiaonian: String) {
+        let json = "{\"intl\":\(intl),\"xiaonian\":\"\(xiaonian)\"}"
+        _ = api.invokeMethod("setOptions", withArguments: [json])
+        monthCache.removeAll()
+    }
+    @discardableResult
+    func setHolidayData(_ json: String) -> HolidayInfo? {
+        monthCache.removeAll()
+        return call("setHolidayData", [json])
+    }
+    func holidayCoverage() -> HolidayInfo? { call("coverage", []) }
+
+    func month(_ y: Int, _ m: Int) -> MonthData? {
+        let k = "\(y)-\(m)"
+        if let c = monthCache[k] { return c }
+        let r: MonthData? = call("month", [y, m])
+        if let r { monthCache[k] = r }
+        return r
+    }
+    func day(_ d: YMD) -> DayData? { call("day", [d.y, d.m, d.d]) }
+    func range(_ a: YMD, _ b: YMD) -> RangeData? { call("range", [a.y, a.m, a.d, b.y, b.m, b.d]) }
+    func label(_ d: YMD) -> LabelData? { call("label", [d.y, d.m, d.d]) }
+    func noteMeta(_ d: YMD) -> NoteMeta? { call("noteMeta", [d.y, d.m, d.d]) }
+    func ganzhiYear(_ y: Int) -> String {
+        api.context.evaluateScript("(function(){var l=Solar.fromYmd(\(y),7,1).getLunar();return l.getYearInGanZhi()+l.getYearShengXiao()+'年'})()")?.toString() ?? ""
+    }
+}
