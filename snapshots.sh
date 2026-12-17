@@ -16,3 +16,8 @@ $B --snapshot "$OUT/picker.png" --overlay picker --date 2027-03-01
 $B --snapshot "$OUT/years.png" --overlay years
 $B --snapshot "$OUT/weekno-dark.png" --dark --weekno --date 2027-10-01
 $B --snapshot "$OUT/leap.png" --date 2025-07-30
+$B --snapshot "$OUT/large.png" --demo-notes --size 440x800 --date "$(date -v+7d +%Y-%m-%d)"
+for p in xuan celadon indigo sakura ink system; do
+  $B --snapshot "$OUT/theme-$p.png" --demo-notes --palette $p
+  $B --snapshot "$OUT/theme-$p-dark.png" --demo-notes --palette $p --dark
+done

@@ -146,10 +146,11 @@ test('日期间隔与工作日（含调休）', () => {
   assert.equal(range(2026, 10, 1, 2026, 10, 7).work, 0);
 });
 
-test('月视图按需 4–6 行、周一开头', () => {
+test('月视图固定 6 行、周一开头、包含当月全部日期', () => {
   for (let y = 2024; y <= 2030; y++) for (let m = 1; m <= 12; m++) {
     const cells = month(y, m).cells;
-    assert.ok([28, 35, 42].includes(cells.length), `${y}-${m}`);
+    assert.equal(cells.length, 42, `${y}-${m}`);
+    assert.equal(cells.filter(c => c.inMonth).length, new Date(Date.UTC(y, m, 0)).getUTCDate(), `${y}-${m}`);
     const first = cells[0];
     assert.equal(new Date(Date.UTC(first.y, first.m - 1, first.d)).getUTCDay(), 1, `${y}-${m} 应从周一开始`);
   }

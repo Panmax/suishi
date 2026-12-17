@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSLog("Suishi status item frame=\(NSStringFromRect(w.frame)) visible=\(self?.statusItem.isVisible ?? false)")
         }
 
-        panel = SuishiPanel(contentRect: NSRect(x: 0, y: 0, width: PANEL_W, height: PANEL_H),
+        panel = SuishiPanel(contentRect: NSRect(x: 0, y: 0, width: model.panelW, height: model.panelH),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -58,11 +58,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.hidesOnDeactivate = false
         panel.delegate = self
         let host = NSHostingView(rootView: RootView(model: model))
-        host.frame = NSRect(x: 0, y: 0, width: PANEL_W, height: PANEL_H)
+        host.frame = NSRect(x: 0, y: 0, width: model.panelW, height: model.panelH)
+        host.autoresizingMask = [.width, .height]
         panel.contentView = host
 
         installKeyMonitor()
         registerHotkey()
+        // live resize: keep the top-left corner where it is while dragging
+        model.$panelW.combineLatest(model.$panelH).dropFirst().removeDuplicates { $0 == $1 }.sink { [weak self] w, h in
+            guard let self, self.panel.isVisible else { return }
+            let f = self.panel.frame
+            self.panel.setFrame(NSRect(x: f.minX, y: f.maxY - h, width: w, height: h), display: true)
+            self.panel.invalidateShadow()
+        }.store(in: &bag)
         model.$selected.removeDuplicates().dropFirst().sink { [weak self] _ in
             guard let self else { return }
             self.focusTickSeen = self.model.focusTick
@@ -203,10 +211,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) } ?? NSScreen.main!
         let vf = screen.visibleFrame
-        var x = anchor.midX - PANEL_W / 2
-        x = min(max(x, vf.minX + 8), vf.maxX - PANEL_W - 8)
-        let y = min(anchor.minY, vf.maxY) - PANEL_H - 6
-        panel.setFrame(NSRect(x: x, y: y, width: PANEL_W, height: PANEL_H), display: true)
+        let W = model.panelW, H = min(model.panelH, vf.height - 12)
+        var x = anchor.midX - W / 2
+        x = min(max(x, vf.minX + 8), vf.maxX - W - 8)
+        let y = max(vf.minY + 6, min(anchor.minY, vf.maxY) - H - 6)
+        panel.setFrame(NSRect(x: x, y: y, width: W, height: H), display: true)
     }
 
     func windowDidResignKey(_ n: Notification) {

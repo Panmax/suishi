@@ -129,7 +129,7 @@ var SUISHI = (function () {
 
     month: function (y, m) {
       var offset = (weekday(y, m, 1) + 6) % 7;
-      var weeks = Math.ceil((offset + daysIn(y, m)) / 7);
+      var weeks = 6;   // fixed height: the panel never jumps between months
       var cells = [];
       for (var i = 0; i < weeks * 7; i++) {
         var p = addDays(y, m, 1, i - offset), it = info(p[0], p[1], p[2]), s = sub(it), wd = weekday(p[0], p[1], p[2]);

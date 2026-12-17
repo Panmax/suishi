@@ -44,6 +44,7 @@ final class AppModel: ObservableObject {
 
     // settings
     @Published var theme: String { didSet { save("theme", theme); applyTheme() } }
+    @Published var paletteID: String { didSet { save("palette", paletteID); T.palette = Palette.named(paletteID); objectWillChange.send() } }
     @Published var weekNo: Bool { didSet { save("weekNo", weekNo) } }
     @Published var huangli: Bool { didSet { save("huangli", huangli) } }
     @Published var intl: Bool { didSet { save("intl", intl); syncEngine() } }
@@ -51,6 +52,9 @@ final class AppModel: ObservableObject {
     @Published var menuStyle: MenuBarStyle { didSet { save("menuStyle", menuStyle.rawValue); onMenuChange?() } }
     @Published var hotkey: Bool { didSet { save("hotkey", hotkey); onHotkeyChange?() } }
     @Published var icloud: Bool = false
+    @Published var panelW: CGFloat = PANEL_W
+    @Published var panelH: CGFloat = PANEL_H
+    var cellHeight: CGFloat { min(64, max(44, 46 * panelW / PANEL_W)) }
     @Published var syncStatus = ""
     @Published var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
 
@@ -84,6 +88,8 @@ final class AppModel: ObservableObject {
         viewY = t.y; viewM = t.m; selected = t
         let ud = Self.defaults
         theme = ud.string(forKey: "theme") ?? "auto"
+        paletteID = ud.string(forKey: "palette") ?? "xuan"
+        T.palette = Palette.named(ud.string(forKey: "palette") ?? "xuan")
         weekNo = ud.object(forKey: "weekNo") as? Bool ?? false
         huangli = ud.object(forKey: "huangli") as? Bool ?? true
         intl = ud.object(forKey: "intl") as? Bool ?? true
@@ -92,6 +98,9 @@ final class AppModel: ObservableObject {
         hotkey = ud.object(forKey: "hotkey") as? Bool ?? true
         loadNotes()
         icloud = ud.bool(forKey: "icloud") && Self.cloudAvailable
+        if let w = ud.object(forKey: "panelW") as? Double, let h = ud.object(forKey: "panelH") as? Double {
+            panelW = min(PANEL_MAX.width, max(PANEL_MIN.width, w)); panelH = min(PANEL_MAX.height, max(PANEL_MIN.height, h))
+        }
         if icloud { cloudSync() }
         holidaySync.loadLocal()
         syncEngine()
@@ -122,6 +131,13 @@ final class AppModel: ObservableObject {
         else { selected = d; rangeEnd = nil }
         if d.y != viewY || d.m != viewM { viewY = d.y; viewM = d.m }
     }
+    func resizePanel(to s: CGSize) {
+        let w = (min(PANEL_MAX.width, max(PANEL_MIN.width, s.width))).rounded()
+        let h = (min(PANEL_MAX.height, max(PANEL_MIN.height, s.height))).rounded()
+        if w != panelW { panelW = w }
+        if h != panelH { panelH = h }
+    }
+    func savePanelSize() { ud.set(Double(panelW), forKey: "panelW"); ud.set(Double(panelH), forKey: "panelH") }
     func move(days n: Int) { select(selected.adding(days: n)) }
     func jump(to d: YMD) { overlay = .none; select(d) }
     func goToday() { today = .today; select(today) }

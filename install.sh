@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ./build.sh
-pkill -x Suishi 2>/dev/null || true
+osascript -e 'tell application id "app.suishi.calendar" to quit' 2>/dev/null || true   # graceful: flushes notes
+sleep 1; pkill -x Suishi 2>/dev/null || true
 mkdir -p ~/Applications
 rm -rf ~/Applications/岁时.app
 cp -R "build/岁时.app" ~/Applications/

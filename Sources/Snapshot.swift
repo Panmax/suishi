@@ -23,6 +23,7 @@ enum Snapshot {
         let model = AppModel()
         model.theme = dark ? "dark" : "light"
         if args.contains("--weekno") { model.weekNo = true }
+        if let p = val("--palette") { model.paletteID = p }
         if args.contains("--no-huangli") { model.huangli = false }
         if args.contains("--demo-notes") {
             let t = YMD.today
@@ -32,6 +33,7 @@ enum Snapshot {
             model.setNote(t.adding(days: -4), text: "体检报告已出，复查血脂", color: 3)
             model.setNote(t.adding(days: 19), text: "", color: 5)
         }
+        if let w = val("--size")?.split(separator: "x").compactMap({ Double($0) }), w.count == 2 { model.resizePanel(to: CGSize(width: w[0], height: w[1])) }
         if let d = val("--date").flatMap(YMD.init(key:)) { model.select(d) }
         if let r = val("--range").flatMap(YMD.init(key:)) { model.select(r, shift: true) }
         if let o = val("--note") { model.setNote(model.selected, text: o, color: Int(val("--color") ?? "1") ?? 1) }
@@ -45,7 +47,8 @@ enum Snapshot {
 
         let host = NSHostingView(rootView: RootView(model: model))
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        host.frame = NSRect(x: 0, y: 0, width: PANEL_W, height: PANEL_H)
+        let W = model.panelW, H = model.panelH
+        host.frame = NSRect(x: 0, y: 0, width: W, height: H)
         let win = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         win.appearance = host.appearance
         win.isOpaque = false
@@ -58,7 +61,7 @@ enum Snapshot {
         host.display()
 
         let scale: CGFloat = 2
-        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(PANEL_W * scale), pixelsHigh: Int(PANEL_H * scale),
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(W * scale), pixelsHigh: Int(H * scale),
                                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         rep.size = host.bounds.size

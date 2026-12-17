@@ -1,8 +1,11 @@
 import SwiftUI
 import AppKit
 
-let PANEL_W: CGFloat = 360
+let PANEL_W: CGFloat = 360          // default size
 let PANEL_H: CGFloat = 648
+let PANEL_MIN = CGSize(width: 330, height: 560)
+let PANEL_MAX = CGSize(width: 640, height: 1000)
+let PANEL_PRESETS: [(String, CGSize)] = [("紧凑", CGSize(width: 330, height: 600)), ("标准", CGSize(width: 360, height: 648)), ("宽大", CGSize(width: 440, height: 800))]
 
 // MARK: - Root
 
@@ -20,7 +23,8 @@ struct RootView: View {
             }
         }
         .animation(.easeOut(duration: 0.12), value: model.overlay)
-        .frame(width: PANEL_W, height: PANEL_H)
+        .overlay(alignment: .bottomTrailing) { ResizeGrip(model: model) }
+        .frame(width: model.panelW, height: model.panelH)
         .background(T.paper)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(T.line, lineWidth: 0.5))
@@ -29,6 +33,81 @@ struct RootView: View {
 }
 
 // MARK: - Small controls
+
+/// A tiny preview of a colour theme: paper, a "today" seal, a rest-day number and a solar-term line.
+struct ThemeSwatch: View {
+    let p: Palette
+    let on: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) var scheme
+    var body: some View {
+        let s = scheme == .dark ? p.dark : p.light
+        let c = { (h: UInt32) in Color(nsColor: NSColor(hex: h)) }
+        let accent = p.system ? Color(nsColor: .controlAccentColor) : c(s.red)
+        Button(action: action) {
+            VStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(c(s.paper))
+                    .frame(width: 40, height: 40)
+                    .overlay(alignment: .topLeading) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 3) {
+                                Circle().fill(accent).frame(width: 9, height: 9)
+                                Text("6").font(.system(size: 9, weight: .semibold)).foregroundStyle(accent)
+                            }
+                            RoundedRectangle(cornerRadius: 1).fill(c(s.ink)).frame(width: 20, height: 2.5)
+                            RoundedRectangle(cornerRadius: 1).fill(p.system ? Color(nsColor: .systemGreen) : c(s.green)).frame(width: 13, height: 2.5)
+                        }.padding(6)
+                    }
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.black.opacity(0.08)))
+                    .padding(2.5)
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(T.ink, lineWidth: on ? 1.5 : 0))
+                Text(p.name).font(.system(size: 10.5, weight: on ? .semibold : .regular)).foregroundStyle(on ? T.ink : T.ink2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("主题：\(p.name)")
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// Drag the bottom-right corner to resize the panel (size is remembered).
+struct ResizeGrip: View {
+    @ObservedObject var model: AppModel
+    @State private var start: (mouse: NSPoint, size: CGSize)?
+    @State private var hover = false
+    var body: some View {
+        Canvas { ctx, size in
+            for i in 0..<3 {
+                let o = CGFloat(i) * 3.5
+                var p = Path()
+                p.move(to: CGPoint(x: size.width - 3, y: 5 + o)); p.addLine(to: CGPoint(x: 5 + o, y: size.height - 3))
+                ctx.stroke(p, with: .color(hover || start != nil ? T.ink2 : T.mute.opacity(0.6)), lineWidth: 1)
+            }
+        }
+        .frame(width: 16, height: 16)
+        .padding(3)
+        .contentShape(Rectangle())
+        .onHover { h in
+            hover = h
+            if h {
+                if #available(macOS 15.0, *) { NSCursor.frameResize(position: .bottomRight, directions: .all).push() } else { NSCursor.crosshair.push() }
+            } else { NSCursor.pop() }
+        }
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { _ in
+                let m = NSEvent.mouseLocation
+                if start == nil { start = (m, CGSize(width: model.panelW, height: model.panelH)) }
+                guard let s = start else { return }
+                model.resizePanel(to: CGSize(width: s.size.width + (m.x - s.mouse.x), height: s.size.height + (s.mouse.y - m.y)))
+            }
+            .onEnded { _ in start = nil; model.savePanelSize() })
+        .help("拖动调整面板大小")
+        .accessibilityLabel("调整面板大小")
+    }
+}
+
 
 /// Vermilion switch that looks the same whether or not the panel is key.
 struct SealToggle: ToggleStyle {
@@ -181,7 +260,7 @@ struct MonthGrid: View {
                     }
                     ForEach(rows[r]) { c in
                         let d = c.ymd
-                        DayCell(cell: c,
+                        DayCell(cell: c, height: model.cellHeight,
                                 isToday: d == model.today,
                                 isSel: d == model.selected || d == model.rangeEnd,
                                 inRange: r0 != nil && d >= r0! && d <= r1! && d != model.selected,
@@ -202,6 +281,7 @@ struct MonthGrid: View {
 
 struct DayCell: View {
     let cell: Cell
+    var height: CGFloat = 46
     let isToday: Bool, isSel: Bool, inRange: Bool
     let note: Note?
     @State private var hover = false
@@ -243,7 +323,7 @@ struct DayCell: View {
                 Circle().fill(note.c > 0 ? T.marks[note.c] : T.mute).frame(width: 4.5, height: 4.5).padding(.bottom, 3)
             }
         }
-        .frame(height: 46)
+        .frame(height: height)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(bg))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(T.ink, lineWidth: isSel ? 1.4 : 0))
         .opacity(cell.inMonth ? 1 : 0.32)
@@ -745,6 +825,14 @@ struct SettingsOverlay: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
                 group {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("主题").font(.system(size: 13))
+                        HStack(spacing: 0) {
+                            ForEach(Palette.all) { p in ThemeSwatch(p: p, on: model.paletteID == p.id) { model.paletteID = p.id }.frame(maxWidth: .infinity) }
+                        }
+                    }
+                    .padding(.vertical, 10)
+                    sep
                     row("菜单栏显示") {
                         Picker("", selection: $model.menuStyle) {
                             ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
@@ -756,6 +844,23 @@ struct SettingsOverlay: View {
                             Text("跟随系统").tag("auto"); Text("浅色").tag("light"); Text("深色").tag("dark")
                         }.labelsHidden().pickerStyle(.segmented).fixedSize()
                     }
+                    sep
+                    row("面板尺寸") {
+                        HStack(spacing: 2) {
+                            ForEach(PANEL_PRESETS, id: \.0) { name, size in
+                                let on = abs(model.panelW - size.width) < 1 && abs(model.panelH - size.height) < 1
+                                Button { model.resizePanel(to: size); model.savePanelSize() } label: {
+                                    Text(name).font(.system(size: 12)).foregroundStyle(on ? T.ink : T.ink2)
+                                        .padding(.horizontal, 10).padding(.vertical, 3)
+                                        .background(RoundedRectangle(cornerRadius: 6).fill(on ? T.card : .clear).shadow(color: .black.opacity(on ? 0.12 : 0), radius: 1, y: 0.5))
+                                        .contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                        .padding(2).background(RoundedRectangle(cornerRadius: 8).fill(T.work))
+                    }
+                    Text("也可以拖动面板右下角自由调整（当前 \(Int(model.panelW)) × \(Int(model.panelH))）")
+                        .font(.system(size: 10.5)).foregroundStyle(T.mute).frame(maxWidth: .infinity, alignment: .leading).padding(.top, -6).padding(.bottom, 8)
                     sep
                     toggle("显示周数", "ISO 周，日历左侧一列", $model.weekNo)
                     sep
