@@ -38,13 +38,17 @@ struct DayData: Decodable {
 struct RangeData: Decodable { let a: String, b: String, years: String, span: Int, total: Int, work: Int }
 struct LabelData: Decodable { let day: String, full: String, week: String, hol: String }
 struct NoteMeta: Decodable { let rel: String, lunar: String }
+struct YearEvent: Decodable, Hashable { let n: String, m: Int, d: Int, w: String; let main: Bool?; let off: Bool? }
+struct MonthTag: Decodable, Hashable { let t: String, off: Bool }
+struct YearEvents: Decodable { let gz: String, fest: [YearEvent], terms: [YearEvent], months: [MonthTag] }
 struct HolidayInfo: Decodable { let years: [Int]?; let coverage: Int; let updated: String? }
 
 /// Runs lunar-javascript (MIT) + shim.js inside JavaScriptCore.
 final class LunarEngine {
     private let ctx: JSContext
     private let api: JSValue
-    private var monthCache: [String: MonthData] = [:]
+    private var monthCache: [String: MonthData] = [:] { didSet { if monthCache.isEmpty { yearCache.removeAll() } } }
+    private var yearCache: [Int: YearEvents] = [:]
 
     init() {
         ctx = JSContext()!
@@ -79,6 +83,12 @@ final class LunarEngine {
         if let c = monthCache[k] { return c }
         let r: MonthData? = call("month", [y, m])
         if let r { monthCache[k] = r }
+        return r
+    }
+    func yearEvents(_ y: Int) -> YearEvents? {
+        if let c = yearCache[y] { return c }
+        let r: YearEvents? = call("yearEvents", [y])
+        if let r { yearCache[y] = r }
         return r
     }
     func day(_ d: YMD) -> DayData? { call("day", [d.y, d.m, d.d]) }

@@ -2,7 +2,12 @@ import Foundation
 import SwiftUI
 import ServiceManagement
 
-struct Note: Codable, Equatable { var t: String; var c: Int }
+struct Note: Codable, Equatable {
+    var t: String
+    var c: Int
+    var u: Double? = nil          // last modified (unix time) — used to merge across Macs
+    var isEmpty: Bool { t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && c == 0 }
+}
 
 enum Overlay { case none, picker, notes, settings }
 
@@ -21,6 +26,8 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
 
 final class AppModel: ObservableObject {
     let engine = LunarEngine()
+    let localURL = AppModel.notesURL          // captured at init (self-tests run two models side by side)
+    let cloudFile = AppModel.cloudURL
 
     // view state
     @Published var viewY: Int
@@ -43,6 +50,8 @@ final class AppModel: ObservableObject {
     @Published var xiaonian: String { didSet { save("xiaonian", xiaonian); syncEngine() } }
     @Published var menuStyle: MenuBarStyle { didSet { save("menuStyle", menuStyle.rawValue); onMenuChange?() } }
     @Published var hotkey: Bool { didSet { save("hotkey", hotkey); onHotkeyChange?() } }
+    @Published var icloud: Bool = false
+    @Published var syncStatus = ""
     @Published var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
 
     var onMenuChange: (() -> Void)?
@@ -60,6 +69,15 @@ final class AppModel: ObservableObject {
         return u
     }
     static var notesURL: URL { dataDir.appendingPathComponent("notes.json") }
+    static var cloudRootOverride: URL?
+    /// iCloud Drive root (no entitlement needed — it's a regular folder synced by the system)
+    static var cloudRoot: URL {
+        cloudRootOverride ?? FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+    }
+    static var cloudAvailable: Bool { FileManager.default.fileExists(atPath: cloudRoot.path) }
+    static var cloudDir: URL { cloudRoot.appendingPathComponent("岁时", isDirectory: true) }
+    static var cloudURL: URL { cloudDir.appendingPathComponent("notes.json") }
 
     init() {
         let t = YMD.today
@@ -73,6 +91,8 @@ final class AppModel: ObservableObject {
         menuStyle = MenuBarStyle(rawValue: ud.string(forKey: "menuStyle") ?? "") ?? .iconLunar
         hotkey = ud.object(forKey: "hotkey") as? Bool ?? true
         loadNotes()
+        icloud = ud.bool(forKey: "icloud") && Self.cloudAvailable
+        if icloud { cloudSync() }
         holidaySync.loadLocal()
         syncEngine()
         applyTheme()
@@ -103,6 +123,7 @@ final class AppModel: ObservableObject {
         if d.y != viewY || d.m != viewM { viewY = d.y; viewM = d.m }
     }
     func move(days n: Int) { select(selected.adding(days: n)) }
+    func jump(to d: YMD) { overlay = .none; select(d) }
     func goToday() { today = .today; select(today) }
     var isAtToday: Bool { viewY == today.y && viewM == today.m && selected == today && rangeEnd == nil }
 
@@ -112,17 +133,21 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: notes
-    func note(_ d: YMD) -> Note? { notes[d.key] }
+    // Deleted notes stay as empty "tombstones" (with a timestamp) so deletions also sync between Macs.
+    var visibleNotes: [String: Note] { notes.filter { !$0.value.isEmpty } }
+    func note(_ d: YMD) -> Note? { notes[d.key].flatMap { $0.isEmpty ? nil : $0 } }
     func setNote(_ d: YMD, text: String? = nil, color: Int? = nil) {
         var n = notes[d.key] ?? Note(t: "", c: 0)
         if let text { n.t = text }
         if let color { n.c = color }
-        if n.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && n.c == 0 { notes[d.key] = nil } else { notes[d.key] = n }
+        n.u = Date().timeIntervalSince1970
+        notes[d.key] = n
         scheduleSave()
     }
     private func loadNotes() {
-        guard let data = try? Data(contentsOf: Self.notesURL) else { return }
-        if let f = try? JSONDecoder().decode(NotesFile.self, from: data) { notes = f.notes }
+        guard let data = try? Data(contentsOf: localURL),
+              let f = try? JSONDecoder().decode(NotesFile.self, from: data) else { return }
+        notes = f.notes
     }
     private func scheduleSave() {
         saveWork?.cancel()
@@ -130,21 +155,130 @@ final class AppModel: ObservableObject {
         saveWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
     }
+    static func encode(_ notes: [String: Note]) -> Data? {
+        let cutoff = Date().timeIntervalSince1970 - 180 * 86400       // forget tombstones after 180 days
+        let kept = notes.filter { !$0.value.isEmpty || ($0.value.u ?? 0) > cutoff }
+        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try? enc.encode(NotesFile(app: "suishi", v: 2, notes: kept))
+    }
+    /// Per-day merge: the newer edit wins; ties keep `a`.
+    static func merge(_ a: [String: Note], _ b: [String: Note]) -> [String: Note] {
+        var out = a
+        for (k, v) in b where (v.u ?? 0) > (out[k]?.u ?? -1) { out[k] = v }
+        return out
+    }
     func writeNotes() {
-        let f = NotesFile(app: "suishi", v: 1, notes: notes)
-        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? enc.encode(f) { try? data.write(to: Self.notesURL, options: .atomic) }
+        saveWork?.cancel(); saveWork = nil
+        guard let data = Self.encode(notes) else { return }
+        try? data.write(to: localURL, options: .atomic)        // local copy is always kept
+        if icloud { cloudWrite(data) }
     }
-    func exportData() -> Data? {
-        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try? enc.encode(NotesFile(app: "suishi", v: 1, notes: notes))
-    }
+    func exportData() -> Data? { Self.encode(visibleNotes) }
     func importData(_ data: Data) -> Int {
         guard let f = try? JSONDecoder().decode(NotesFile.self, from: data) else { return -1 }
         var n = 0
-        for (k, v) in f.notes where YMD(key: k) != nil { notes[k] = v; n += 1 }
+        let now = Date().timeIntervalSince1970
+        for (k, v) in f.notes where YMD(key: k) != nil && !v.isEmpty {
+            var v = v; v.u = max(v.u ?? 0, now); notes[k] = v; n += 1
+        }
         writeNotes()
         return n
+    }
+
+    // MARK: iCloud Drive sync
+    private let cloudQueue = DispatchQueue(label: "suishi.cloud")
+    private var cloudSeen: Date?          // modification date of the cloud file we last merged
+    private var cloudTimer: Timer?
+
+    func setICloud(_ on: Bool) {
+        guard on != icloud else { return }
+        if on && !Self.cloudAvailable {
+            syncStatus = "没有找到 iCloud 云盘：请在 系统设置 → Apple 账户 → iCloud 中打开 iCloud 云盘"
+            return
+        }
+        icloud = on
+        ud.set(on, forKey: "icloud")
+        cloudTimer?.invalidate(); cloudTimer = nil
+        if on { cloudSync() } else { syncStatus = "" }
+    }
+
+    /// Read the cloud file (coordinated, off the main thread), merge, and write back if we have newer edits.
+    func cloudSync(force: Bool = false) {
+        guard icloud else { return }
+        if cloudTimer == nil {
+            cloudTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.cloudSync() }
+        }
+        let url = cloudFile
+        cloudQueue.async { [weak self] in
+            let fm = FileManager.default
+            try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let mdate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            let placeholder = fm.fileExists(atPath: url.deletingLastPathComponent().appendingPathComponent(".notes.json.icloud").path)
+            if placeholder { try? fm.startDownloadingUbiquitousItem(at: url) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if !force, mdate != nil, mdate == self.cloudSeen { return }      // nothing new
+                self.cloudQueue.async {
+                    var remote: [String: Note]? = nil
+                    var err: NSError?
+                    NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &err) { u in
+                        if let d = try? Data(contentsOf: u) { remote = (try? JSONDecoder().decode(NotesFile.self, from: d))?.notes }
+                    }
+                    DispatchQueue.main.async {
+                        let merged = Self.merge(self.notes, remote ?? [:])
+                        if merged != self.notes { self.notes = merged; try? Self.encode(merged)?.write(to: self.localURL, options: .atomic) }
+                        if remote == nil || merged != remote! {
+                            if let data = Self.encode(merged) { self.cloudWrite(data) }
+                        } else {
+                            self.cloudSeen = mdate
+                            self.cloudStatus()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func cloudWrite(_ data: Data) {
+        let url = cloudFile
+        cloudQueue.async { [weak self] in
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            var err: NSError?
+            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forReplacing, error: &err) { u in
+                try? data.write(to: u, options: .atomic)
+            }
+            let mdate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.cloudSeen = mdate
+                if err != nil { self.syncStatus = "写入 iCloud 云盘失败：\(err!.localizedDescription)" } else { self.cloudStatus() }
+            }
+        }
+    }
+
+    /// Synchronous merge with the cloud file — used on quit and by the self-test.
+    func syncNowBlocking() {
+        guard icloud else { writeNotes(); return }
+        saveWork?.cancel(); saveWork = nil
+        let url = cloudFile
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var remote: [String: Note]? = nil
+        let coord = NSFileCoordinator(filePresenter: nil)
+        var err: NSError?
+        coord.coordinate(readingItemAt: url, options: [], error: &err) { u in
+            if let d = try? Data(contentsOf: u) { remote = (try? JSONDecoder().decode(NotesFile.self, from: d))?.notes }
+        }
+        notes = Self.merge(notes, remote ?? [:])
+        guard let data = Self.encode(notes) else { return }
+        try? data.write(to: localURL, options: .atomic)
+        coord.coordinate(writingItemAt: url, options: .forReplacing, error: &err) { u in try? data.write(to: u, options: .atomic) }
+        cloudSeen = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        cloudStatus()
+    }
+
+    private func cloudStatus() {
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
+        syncStatus = "iCloud 云盘 / 岁时 / notes.json · \(f.string(from: Date())) 已同步"
     }
 
     func toggleLaunchAtLogin(_ on: Bool) {

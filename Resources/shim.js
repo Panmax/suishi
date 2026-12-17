@@ -204,6 +204,29 @@ var SUISHI = (function () {
         hol: it.hol ? (it.hol.work ? '班' : '休') : '' });
     },
 
+    // All festivals and solar terms of a year, for the jump page.
+    yearEvents: function (y) {
+      var fest = [], terms = [], months = [];
+      for (var m = 1; m <= 12; m++) {
+        var offName = '', mainName = '';
+        for (var d = 1, n = daysIn(y, m); d <= n; d++) {
+          var it = info(y, m, d), wd = WEEK[weekday(y, m, d)];
+          if (it.hol && !it.hol.work && !offName) offName = it.hol.name.replace(/节$/, '') === '元旦' ? '元旦' : it.hol.name;
+          if (!mainName) it.fest.forEach(function (f) { if (f.main && !mainName) mainName = f.n; });
+          it.fest.forEach(function (f) {
+            fest.push({ n: f.n, m: m, d: d, w: '周' + wd, main: !!f.main, off: !!(it.hol && !it.hol.work) });
+          });
+          if (it.jq) {
+            terms.push({ n: it.jq, m: m, d: d, w: '周' + wd });
+            if (it.jq === '清明' || it.jq === '冬至') fest.push({ n: it.jq, m: m, d: d, w: '周' + wd, main: it.jq === '清明', off: !!(it.hol && !it.hol.work) });
+          }
+        }
+        months.push(offName ? { t: offName, off: true } : { t: mainName || (m === 12 ? '冬至' : ''), off: false });
+      }
+      var L = Solar.fromYmd(y, 7, 1).getLunar();
+      return JSON.stringify({ gz: L.getYearInGanZhi() + L.getYearShengXiao() + '年', fest: fest, terms: terms, months: months });
+    },
+
     noteMeta: function (y, m, d) {
       var it = info(y, m, d);
       return JSON.stringify({ rel: rel([y, m, d]), lunar: it.monthName + it.dayName });

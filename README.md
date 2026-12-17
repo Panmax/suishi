@@ -63,12 +63,14 @@ macOS 自带的日历缺农历、缺节气、缺调休，周日开头；网页�
 - 每天一段记录，自动保存
 - 朱砂 / 藤黄 / 竹青 / 黛蓝 / 紫檀 五色标记
 - 「全部记录」按即将到来 / 过去分组，可搜索
-- JSON 导入导出，与网页版格式兼容
+- **iCloud 云盘同步**：多台 Mac 共用记录，按天合并
+- JSON 导入导出
 
 </td>
 <td valign="top">
 
 ### ⌨️ 顺手
+- 跳转页：年份面板、输入日期、**点节日 / 节气直接跳转**
 - 全局快捷键 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> 随时呼出
 - <kbd>⇧</kbd>+点击另一天：间隔天数 + 工作日（含调休）
 - 键盘翻月 / 翻年 / 移动日期，触控板滑动翻月
@@ -86,8 +88,8 @@ macOS 自带的日历缺农历、缺节气、缺调休，周日开头；网页�
 | <img src="docs/screenshots/spring-festival.png" width="260"> | <img src="docs/screenshots/range.png" width="260"> | <img src="docs/screenshots/note.png" width="260"> |
 | **全部记录** | **闰月与三伏** | **周数 · 深色** |
 | <img src="docs/screenshots/notes.png" width="260"> | <img src="docs/screenshots/leap.png" width="260"> | <img src="docs/screenshots/weekno-dark.png" width="260"> |
-| **年月跳转** | **设置** | **深色** |
-| <img src="docs/screenshots/picker.png" width="260"> | <img src="docs/screenshots/settings.png" width="260"> | <img src="docs/screenshots/dark.png" width="260"> |
+| **跳转：月份 · 节日 · 节气** | **跳转：年份面板** | **设置** |
+| <img src="docs/screenshots/picker.png" width="260"> | <img src="docs/screenshots/years.png" width="260"> | <img src="docs/screenshots/settings.png" width="260"> |
 
 ## 安装
 
@@ -136,9 +138,20 @@ flowchart LR
 - 设置页可以看到「已收录至 20XX 年」，也能手动「立即检查」
 - 发现数据不对？[提一个日期数据 issue](https://github.com/Panmax/suishi/issues/new?template=data_error.yml)
 
+## iCloud 同步
+
+在 设置 → **同步到 iCloud 云盘** 打开即可，不需要登录任何账号。
+
+- 记录存放在「iCloud 云盘 / 岁时 / notes.json」，由系统在你的多台 Mac 间同步
+- **按天合并**：两台 Mac 改了不同的日子都会保留；同一天两边都改，较新的修改优先；删除也会同步
+- 本机始终保留一份副本（`~/Library/Application Support/Suishi/`），断网照常使用，联网后自动合并
+- 合并逻辑有专门的自测：`Suishi --selftest-sync` 模拟三台 Mac 共用一个云盘目录，CI 每次都会跑
+
+> 为什么不用 CloudKit？CloudKit 需要 Apple 开发者账号签名。iCloud 云盘文件同步不需要开发者账号，从源码构建的版本也能用。
+
 ## 隐私
 
-- 记录只保存在本机：`~/Library/Application Support/Suishi/notes.json`
+- 记录只存在你自己的设备和你自己的 iCloud 云盘里
 - 唯一的网络请求是下载公开的 `holidays.json`，不带任何个人信息，没有统计、没有账号
 
 ## 开发
@@ -146,7 +159,8 @@ flowchart LR
 ```bash
 ./build.sh                          # 构建 build/岁时.app
 ARCHS="arm64 x86_64" ./build.sh     # universal
-node --test Tests/*.test.mjs        # 农历 / 节气 / 假期 / 工作日测试
+node --test Tests/*.test.mjs        # 农历 / 节气 / 假期 / 工作日测试（19 项）
+"build/岁时.app/Contents/MacOS/Suishi" --selftest-sync   # iCloud 合并自测（9 项）
 ./snapshots.sh                      # 离屏渲染全部截图（不读写你的真实数据）
 ```
 
@@ -156,7 +170,7 @@ node --test Tests/*.test.mjs        # 农历 / 节气 / 假期 / 工作日测试
 
 | 农历范围 | 节气 | 节日规则 | 法定假日数据 | 自动化测试 |
 | :---: | :---: | :---: | :---: | :---: |
-| **1901 – 2099** | **24** | **29** | ![](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FPanmax%2Fsuishi%2Fmain%2Fdata%2Fholidays.json&query=%24.coverage&label=%E8%87%B3&suffix=%20%E5%B9%B4&color=B9442F) | **19 项** |
+| **1901 – 2099** | **24** | **29** | ![](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FPanmax%2Fsuishi%2Fmain%2Fdata%2Fholidays.json&query=%24.coverage&label=%E8%87%B3&suffix=%20%E5%B9%B4&color=B9442F) | **19 + 9 项** |
 
 <div align="center">
 

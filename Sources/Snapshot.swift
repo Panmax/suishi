@@ -39,6 +39,7 @@ enum Snapshot {
         case "settings": model.overlay = .settings
         case "notes": model.overlay = .notes
         case "picker": model.overlay = .picker
+        case "years": model.overlay = .picker; PickerOverlay.startWithYears = true
         default: break
         }
 

@@ -21,9 +21,10 @@ node --test Tests/*.test.mjs  # 农历 / 节气 / 假期测试
 | --- | --- |
 | `Sources/main.swift` | 菜单栏图标、弹出面板、全局快捷键、键盘与滚轮 |
 | `Sources/Views.swift` | SwiftUI 界面 |
-| `Sources/Model.swift` | 状态、设置、记录存储、节假日在线同步 |
+| `Sources/Model.swift` | 状态、设置、记录存储与 iCloud 云盘同步、节假日在线同步 |
 | `Sources/Engine.swift` | 通过 JavaScriptCore 调用日历逻辑 |
 | `Sources/Snapshot.swift` | 离屏截图（自测 / 文档） |
+| `Sources/SyncSelfTest.swift` | iCloud 合并自测：`Suishi --selftest-sync` |
 | `Resources/shim.js` | 岁时自己的日历规则：节日优先级、假期倒计时、工作日计算… |
 | `Resources/lunar.min.js` | [lunar-javascript](https://github.com/6tail/lunar-javascript)（MIT） |
 | `data/holidays.json` | 在线下发的法定节假日数据，由 Action 每日同步 |

@@ -16,10 +16,10 @@ struct RootView: View {
                 FooterBar(model: model)
             }
             if model.overlay != .none {
-                OverlayContainer(model: model).transition(.opacity.combined(with: .offset(y: 4)))
+                OverlayContainer(model: model).transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.16), value: model.overlay)
+        .animation(.easeOut(duration: 0.12), value: model.overlay)
         .frame(width: PANEL_W, height: PANEL_H)
         .background(T.paper)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -412,6 +412,7 @@ struct NoteEditor: View {
             if loaded && v != (model.note(day)?.t ?? "") { model.setNote(day, text: v) }
         }
         .onReceive(model.$focusTick.dropFirst()) { _ in focused = true }
+        .onChange(of: model.note(day)?.t ?? "") { _, v in if !focused && v != text { text = v } }   // edits from another Mac
     }
 }
 
@@ -491,45 +492,199 @@ struct OverlayContainer: View {
 struct PickerOverlay: View {
     @ObservedObject var model: AppModel
     @State private var y = 0
+    @State private var dateText = ""
+    @State private var dateError = false
+    @State private var showAllFest = false
+    @State private var showYears = false
+    static var startWithYears = false   // snapshot only
+    @State private var decade = 0
     let names = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"]
+
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 18) {
-                stepper("chevron.left") { y = max(1901, y - 1) }
-                VStack(spacing: 3) {
-                    Text(String(y)).font(.system(size: 24, weight: .semibold)).monospacedDigit()
-                    Text(model.engine.ganzhiYear(y)).font(.system(size: 11.5)).foregroundStyle(T.ink2)
-                }.frame(width: 110)
-                stepper("chevron.right") { y = min(2099, y + 1) }
-            }
-            .frame(maxWidth: .infinity)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                ForEach(1...12, id: \.self) { m in
-                    let cur = y == model.viewY && m == model.viewM
-                    Button { model.viewY = y; model.viewM = m; model.overlay = .none } label: {
-                        Text(names[m - 1] + "月").font(T.serif(15))
-                            .foregroundStyle(cur ? T.paper : T.ink)
-                            .frame(maxWidth: .infinity).frame(height: 46)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(cur ? T.ink : T.card))
-                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(T.line))
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+        let ev = model.engine.yearEvents(y)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                // 年份：下拉 + 前后 + 今年
+                HStack(spacing: 8) {
+                    stepper("chevron.left") { y = max(1901, y - 1) }
+                    Button { decade = y / 10 * 10; withAnimation(.easeOut(duration: 0.15)) { showYears.toggle() } } label: {
+                        HStack(spacing: 6) {
+                            Text(String(y)).font(.system(size: 20, weight: .semibold)).monospacedDigit()
+                            Text(ev?.gz ?? "").font(T.serif(14)).foregroundStyle(T.ink2)
+                            Image(systemName: "chevron.down").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(T.mute)
+                                .rotationEffect(.degrees(showYears ? 180 : 0))
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 3).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).hoverBG().help("选择年份")
+                    stepper("chevron.right") { y = min(2099, y + 1) }
+                    Spacer()
+                    if y != model.today.y { TextButton(title: "今年", color: T.red, size: 12) { y = model.today.y; showYears = false } }
+                }
+
+                if showYears { yearGrid } else { monthGrid(ev) }
+
+                // 输入日期
+                HStack(spacing: 8) {
+                    Image(systemName: "calendar").font(.system(size: 12)).foregroundStyle(T.mute)
+                    TextField("输入日期回车跳转：2027-2-5、20270205、2/5", text: $dateText)
+                        .textFieldStyle(.plain).font(.system(size: 12.5))
+                        .onSubmit(jumpToTyped)
+                        .onChange(of: dateText) { _, _ in dateError = false }
+                    if dateError { Text("看不懂这个日期").font(.system(size: 11)).foregroundStyle(T.red) }
+                }
+                .padding(.horizontal, 11).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 10).fill(T.work))
+
+                // 节日
+                if let ev {
+                    let main = ev.fest.filter { $0.main == true || $0.off == true }
+                    let list = showAllFest ? ev.fest : main
+                    section("节日", trailing: showAllFest ? "只看主要节日" : "全部 \(ev.fest.count) 个") { showAllFest.toggle() }
+                    FlowLayout(spacing: 6) {
+                        ForEach(list, id: \.self) { f in
+                            eventChip(f, highlight: f.off == true)
+                        }
+                    }
+                    section("二十四节气", trailing: nil, action: nil)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                        ForEach(ev.terms, id: \.self) { t in
+                            let d = YMD(y, t.m, t.d)
+                            Button { model.jump(to: d) } label: {
+                                VStack(spacing: 1) {
+                                    Text(t.n).font(.system(size: 12, weight: .medium)).foregroundStyle(T.green)
+                                    Text("\(t.m)/\(t.d)").font(.system(size: 10)).monospacedDigit().foregroundStyle(T.mute)
+                                }
+                                .frame(maxWidth: .infinity).padding(.vertical, 5)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(isNext(d) ? T.greenSoft : .clear))
+                                .contentShape(Rectangle())
+                            }.buttonStyle(.plain).hoverBG(8).help("\(y)年\(t.m)月\(t.d)日 \(t.w)")
+                        }
+                    }
                 }
             }
-            HStack(spacing: 8) {
-                ForEach([-10, -1, 1, 10], id: \.self) { n in
-                    TextButton(title: n > 0 ? "+\(n) 年" : "\(n) 年", color: T.ink2) { y = min(2099, max(1901, y + n)) }
-                }
-            }.frame(maxWidth: .infinity)
+            .padding(.bottom, 8)
         }
-        .onAppear { y = model.viewY }
+        .onAppear { y = model.viewY; if Self.startWithYears { decade = y / 10 * 10; showYears = true } }
     }
+
+    func monthGrid(_ ev: YearEvents?) -> some View {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                    ForEach(1...12, id: \.self) { m in
+                        let cur = y == model.viewY && m == model.viewM
+                        let isNow = y == model.today.y && m == model.today.m
+                        Button { model.viewY = y; model.viewM = m; model.overlay = .none } label: {
+                            let tag = ev?.months[safe: m - 1]
+                            VStack(spacing: 1) {
+                                Text(names[m - 1] + "月").font(T.serif(14)).foregroundStyle(cur ? T.paper : T.ink)
+                                Text(tag?.t.isEmpty == false ? tag!.t : " ").font(.system(size: 9.5))
+                                    .foregroundStyle(cur ? T.paper.opacity(0.8) : tag?.off == true ? T.red : T.mute)
+                            }
+                                .frame(maxWidth: .infinity).frame(height: 42)
+                                .background(RoundedRectangle(cornerRadius: 9).fill(cur ? T.ink : T.card))
+                                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isNow && !cur ? T.red : T.line, lineWidth: isNow && !cur ? 1.2 : 1))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain).hoverBG(9)
+                    }
+                }
+    }
+
+    static let stems = Array("甲乙丙丁戊己庚辛壬癸"), branches = Array("子丑寅卯辰巳午未申酉戌亥"), animals = Array("鼠牛虎兔龙蛇马羊猴鸡狗猪")
+    static func ganzhi(_ y: Int) -> String {
+        let i = ((y - 4) % 60 + 60) % 60
+        return "\(stems[i % 10])\(branches[i % 12])·\(animals[i % 12])"
+    }
+
+    var yearGrid: some View {
+        VStack(spacing: 8) {
+            HStack {
+                stepper("chevron.left") { decade = max(1900, decade - 10) }
+                Spacer()
+                Text("\(String(max(1901, decade))) – \(String(min(2099, decade + 9)))").font(T.serif(15)).foregroundStyle(T.ink2)
+                Spacer()
+                stepper("chevron.right") { decade = min(2090, decade + 10) }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                ForEach((decade - 1)...(decade + 10), id: \.self) { yr in
+                    let inDecade = yr >= decade && yr <= decade + 9
+                    let valid = (1901...2099).contains(yr)
+                    let cur = yr == y, isNow = yr == model.today.y
+                    Button { guard valid else { return }; y = yr; withAnimation(.easeOut(duration: 0.15)) { showYears = false } } label: {
+                        VStack(spacing: 1) {
+                            Text(String(yr)).font(.system(size: 14, weight: .semibold)).monospacedDigit()
+                                .foregroundStyle(cur ? T.paper : isNow ? T.red : T.ink)
+                            Text(Self.ganzhi(yr)).font(.system(size: 9.5)).foregroundStyle(cur ? T.paper.opacity(0.75) : T.mute)
+                        }
+                        .frame(maxWidth: .infinity).frame(height: 44)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(cur ? T.ink : T.card))
+                        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isNow && !cur ? T.red : T.line, lineWidth: isNow && !cur ? 1.2 : 1))
+                        .opacity(!valid ? 0 : inDecade ? 1 : 0.45)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).disabled(!valid)
+                }
+            }
+        }
+        .transition(.opacity)
+    }
+
+    func isNext(_ d: YMD) -> Bool { d >= model.today && d.adding(days: -16) < model.today }
+
+    func eventChip(_ f: YearEvent, highlight: Bool) -> some View {
+        let d = YMD(y, f.m, f.d)
+        let past = d < model.today
+        return Button { model.jump(to: d) } label: {
+            HStack(spacing: 5) {
+                Text(f.n).font(.system(size: 12, weight: .medium)).foregroundStyle(highlight ? T.red : T.ink)
+                Text("\(f.m)/\(f.d) \(f.w)").font(.system(size: 10.5)).monospacedDigit().foregroundStyle(T.mute)
+            }
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(Capsule().fill(highlight ? T.redSoft : T.card))
+            .overlay(Capsule().strokeBorder(highlight ? .clear : T.line))
+            .opacity(past ? 0.55 : 1)
+            .contentShape(Capsule())
+        }.buttonStyle(.plain).help("\(y)年\(f.m)月\(f.d)日 \(f.w)\(f.off == true ? " · 放假" : "")")
+    }
+
+    func section(_ t: String, trailing: String?, action: (() -> Void)?) -> some View {
+        HStack {
+            Text(t).font(.system(size: 11.5)).foregroundStyle(T.mute)
+            Spacer()
+            if let trailing, let action { TextButton(title: trailing, color: T.ink2, size: 11) { action() } }
+        }
+        .padding(.bottom, -6)
+    }
+
+    func jumpToTyped() {
+        if let d = Self.parse(dateText, defaultYear: y) { dateText = ""; model.jump(to: d) } else { dateError = true }
+    }
+
+    static func parse(_ s: String, defaultYear: Int) -> YMD? {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        let digits = t.filter(\.isNumber)
+        var y = defaultYear, m = 0, d = 0
+        let parts = t.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        if parts.count == 3 { (y, m, d) = (parts[0], parts[1], parts[2]) }
+        else if parts.count == 2 { (m, d) = (parts[0], parts[1]) }
+        else if digits.count == 8, let v = Int(digits) { (y, m, d) = (v / 10000, v / 100 % 100, v % 100) }
+        else if digits.count == 4, let v = Int(digits) { (m, d) = (v / 100, v % 100) }
+        else { return nil }
+        guard (1901...2099).contains(y), (1...12).contains(m) else { return nil }
+        let max = Calendar(identifier: .gregorian).range(of: .day, in: .month, for: YMD(y, m, 1).date)?.count ?? 31
+        guard (1...max).contains(d) else { return nil }
+        return YMD(y, m, d)
+    }
+
     func stepper(_ s: String, _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
-            Image(systemName: s).font(.system(size: 13, weight: .medium)).frame(width: 34, height: 34)
-                .background(RoundedRectangle(cornerRadius: 10).fill(T.work)).contentShape(Rectangle())
+            Image(systemName: s).font(.system(size: 11, weight: .medium)).foregroundStyle(T.ink2).frame(width: 26, height: 26)
+                .background(RoundedRectangle(cornerRadius: 8).fill(T.work)).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
 struct NotesOverlay: View {
@@ -537,7 +692,7 @@ struct NotesOverlay: View {
     @State private var q = ""
     var body: some View {
         let today = model.today.key
-        let items = model.notes.filter { q.isEmpty || $0.value.t.localizedCaseInsensitiveContains(q) }.sorted { $0.key < $1.key }
+        let items = model.visibleNotes.filter { q.isEmpty || $0.value.t.localizedCaseInsensitiveContains(q) }.sorted { $0.key < $1.key }
         let up = items.filter { $0.key >= today }
         let past = items.filter { $0.key < today }.reversed()
         VStack(spacing: 10) {
@@ -617,6 +772,9 @@ struct SettingsOverlay: View {
                 group {
                     toggle("全局快捷键 ⌃⌥C", "在任何地方呼出 / 收起岁时", $model.hotkey)
                     sep
+                    toggle("同步到 iCloud 云盘", model.syncStatus.isEmpty ? "多台 Mac 共用记录，按天合并，较新的修改优先" : model.syncStatus,
+                           Binding(get: { model.icloud }, set: { model.setICloud($0) }))
+                    sep
                     toggle("登录时自动打开", "", Binding(get: { model.launchAtLogin }, set: { model.toggleLaunchAtLogin($0) }))
                     sep
                     HStack {
@@ -632,10 +790,10 @@ struct SettingsOverlay: View {
                 HStack(spacing: 8) {
                     wide("导出记录") { AppDelegate.shared?.exportNotes() }
                     wide("导入记录") { AppDelegate.shared?.importNotes() }
-                    wide("数据文件夹") { NSWorkspace.shared.open(AppModel.dataDir) }
+                    wide("数据文件夹") { NSWorkspace.shared.open(model.icloud ? AppModel.cloudDir : AppModel.dataDir) }
                 }
                 Text("""
-                记录保存在本机（\(model.notes.count) 条）：~/Library/Application Support/Suishi/notes.json
+                \(model.icloud ? "记录同步于 iCloud 云盘 / 岁时" : "记录保存在本机")（\(model.visibleNotes.count) 条）
                 ← → 切换月份　⇧← → 切换年份　↑ ↓ 前后一周
                 ⌥← → 前后一天　T 回到今天　⏎ 写记录　esc 收起
                 ⇧+点击 计算间隔　触控板上下滑动翻月

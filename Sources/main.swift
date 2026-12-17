@@ -79,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.model.refreshDay() }
     }
 
-    func applicationWillTerminate(_ n: Notification) { model.writeNotes() }
+    func applicationWillTerminate(_ n: Notification) { model.syncNowBlocking() }
 
     // MARK: status item
 
@@ -151,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func showPanel() {
         model.refreshDay()
+        model.cloudSync()
         if !panel.isVisible && model.rangeEnd == nil && model.overlay == .none {
             // reopening jumps back to today, like the system clock calendar
             if model.selected != model.today || model.viewY != model.today.y || model.viewM != model.today.m { model.goToday() }
@@ -309,6 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 let app = NSApplication.shared
 if CommandLine.arguments.contains("--snapshot") { Snapshot.run(CommandLine.arguments) }
+if CommandLine.arguments.contains("--selftest-sync") { SyncSelfTest.run() }
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)

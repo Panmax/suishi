@@ -12,6 +12,7 @@ $B --snapshot "$OUT/spring-festival.png" --date 2027-02-05
 $B --snapshot "$OUT/range.png" --date 2026-12-28 --range 2027-01-29
 $B --snapshot "$OUT/notes.png" --demo-notes --overlay notes
 $B --snapshot "$OUT/settings.png" --overlay settings
-$B --snapshot "$OUT/picker.png" --overlay picker
+$B --snapshot "$OUT/picker.png" --overlay picker --date 2027-03-01
+$B --snapshot "$OUT/years.png" --overlay years
 $B --snapshot "$OUT/weekno-dark.png" --dark --weekno --date 2027-10-01
 $B --snapshot "$OUT/leap.png" --date 2025-07-30
