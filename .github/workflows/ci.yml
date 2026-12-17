@@ -34,7 +34,7 @@ jobs:
           test -s smoke.png
       - name: Package DMG
         run: OUT=Suishi-dev.dmg ./scripts/make-dmg.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Suishi-${{ github.sha }}
           path: |
