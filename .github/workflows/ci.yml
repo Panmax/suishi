@@ -13,8 +13,8 @@ jobs:
     name: 农历 / 节气 / 假期逻辑测试
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: node --test Tests/*.test.mjs
@@ -23,7 +23,7 @@ jobs:
     name: 构建 universal 岁时.app
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: ARCHS="arm64 x86_64" ./build.sh
       - name: iCloud sync self-test (two simulated Macs)
