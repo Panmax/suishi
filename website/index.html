@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>岁时 · 为中国人设计的 Mac 菜单栏万年历</title>
+<meta name="description" content="岁时是一款开源免费的 macOS 菜单栏万年历：农历、二十四节气、法定节假日与调休、周一开头，还能给每一天写记录、做标记，并通过 iCloud 同步。">
+<meta property="og:title" content="岁时 · 为中国人设计的 Mac 菜单栏万年历">
+<meta property="og:description" content="农历、节气、节假日调休一眼看清，顺手记一笔。开源免费。">
+<meta property="og:image" content="https://suishi.jiapan.me/img/og.png">
+<meta property="og:url" content="https://suishi.jiapan.me/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://suishi.jiapan.me/">
+<link rel="icon" type="image/png" href="favicon.png">
+<meta name="color-scheme" content="light dark">
+<style>
+:root{
+  --paper:#F6F2EA;--card:#FBF9F4;--ink:#22201C;--ink2:#5E584F;--mute:#9C958A;--red:#B9442F;--green:#3E7560;
+  --line:color-mix(in srgb,var(--ink) 10%,transparent);
+  --serif:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.7;-webkit-font-smoothing:antialiased;transition:background .35s,color .35s}
+a{color:inherit}
+img{max-width:100%;height:auto;display:block}
+.wrap{max-width:1080px;margin:0 auto;padding:0 28px}
+h1,h2,h3{font-family:var(--serif);font-weight:900;margin:0;letter-spacing:.02em}
+kbd{font-family:var(--sans);font-size:.82em;padding:2px 7px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:var(--card);color:var(--ink2);margin:0 1px}
+
+nav{position:sticky;top:0;z-index:10;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);background:color-mix(in srgb,var(--paper) 82%,transparent);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;height:60px;gap:26px}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--serif);font-weight:900;font-size:20px;text-decoration:none;margin-right:auto}
+.brand img{width:30px;height:30px}
+nav a.link{text-decoration:none;color:var(--ink2);font-size:14px}
+nav a.link:hover{color:var(--red)}
+@media(max-width:640px){nav a.link.opt{display:none}}
+
+.hero{padding:84px 28px 40px;display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center}
+.seal{display:inline-block;background:var(--red);color:#fff;font-family:var(--serif);font-weight:700;font-size:14px;letter-spacing:.22em;padding:3px 8px 3px 11px;border-radius:5px;vertical-align:middle;margin-left:14px;transition:background .35s}
+.hero h1{font-size:clamp(54px,8vw,88px);line-height:1.1;letter-spacing:.12em}
+.hero .tag{font-family:var(--serif);font-size:clamp(20px,2.6vw,27px);color:var(--ink2);margin:22px 0 14px;letter-spacing:.06em}
+.hero p{color:var(--ink2);font-size:16px;max-width:30em;margin:0 0 30px}
+.hero p b{color:var(--red);font-weight:600}
+.cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:9px;padding:13px 24px;border-radius:12px;text-decoration:none;font-weight:600;font-size:16px;transition:transform .15s,background .35s,box-shadow .15s}
+.btn:hover{transform:translateY(-1px)}
+.btn.primary{background:var(--red);color:#fff;box-shadow:0 8px 22px -10px var(--red)}
+.btn.ghost{border:1px solid var(--line);color:var(--ink);background:var(--card)}
+.meta{margin-top:16px;font-size:13px;color:var(--mute)}
+.stage{position:relative;display:flex;justify-content:center}
+.stage::before{content:"";position:absolute;inset:8% 4% 2%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--red) 20%,transparent),transparent);filter:blur(20px);transition:background .35s}
+.shot{position:relative;width:min(360px,86vw);border-radius:16px;box-shadow:0 30px 70px -28px rgba(0,0,0,.45),0 0 0 1px var(--line)}
+@media(max-width:860px){.hero{grid-template-columns:1fr;padding-top:52px;text-align:center}.hero p{margin-inline:auto}.cta{justify-content:center}}
+
+section{padding:76px 0}
+.eyebrow{font-size:13px;letter-spacing:.3em;color:var(--red);font-weight:600;margin-bottom:10px;transition:color .35s}
+h2{font-size:clamp(30px,4vw,40px);margin-bottom:12px}
+.lead{color:var(--ink2);max-width:36em;margin:0 0 40px}
+.center{text-align:center}.center .lead{margin-inline:auto}
+
+.picker{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:26px}
+.sw{display:flex;align-items:center;gap:8px;padding:7px 14px 7px 8px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;font:inherit;font-size:14px;color:var(--ink2);transition:border-color .2s,color .2s,background .35s}
+.sw i{width:20px;height:20px;border-radius:50%;border:1px solid rgba(0,0,0,.12);background:linear-gradient(135deg,var(--a) 50%,var(--b) 50%)}
+.sw[aria-pressed=true]{border-color:var(--red);color:var(--ink)}
+.mode{margin-left:6px;padding:7px 14px}
+@media(max-width:860px){.picker{justify-content:center}}
+
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.f{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px 24px;transition:background .35s}
+.f .ic{font-family:var(--serif);font-weight:900;font-size:22px;width:44px;height:44px;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--red) 11%,transparent);color:var(--red);margin-bottom:16px;transition:background .35s,color .35s}
+.f h3{font-size:19px;margin-bottom:6px}
+.f p{margin:0;color:var(--ink2);font-size:14.5px}
+@media(max-width:860px){.grid{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.grid{grid-template-columns:1fr}}
+
+.rule{background:var(--card);border-block:1px solid var(--line);transition:background .35s}
+.rule .wrap{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center}
+.rule blockquote{margin:0;font-family:var(--serif);font-size:clamp(26px,3.4vw,36px);font-weight:900;line-height:1.5}
+.rule blockquote em{font-style:normal;color:var(--red)}
+.chips{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+.chip{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--ink2);padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.chip b{font-family:var(--serif);color:var(--red)}
+.chip.work b{color:var(--ink)}
+@media(max-width:860px){.rule .wrap{grid-template-columns:1fr}}
+
+.gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
+.gallery figure{margin:0}
+.gallery img{border-radius:12px;box-shadow:0 18px 40px -22px rgba(0,0,0,.4),0 0 0 1px var(--line)}
+.gallery figcaption{margin-top:12px;font-size:14px;color:var(--ink2);text-align:center}
+.gallery figcaption b{display:block;color:var(--ink);font-family:var(--serif);font-size:16px}
+@media(max-width:860px){.gallery{grid-template-columns:1fr 1fr}}
+
+.install{display:grid;grid-template-columns:1fr 1.1fr;gap:52px;align-items:center}
+.steps{list-style:none;padding:0;margin:0 0 28px;counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding:0 0 20px 50px;color:var(--ink2)}
+.steps li::before{content:counter(s);position:absolute;left:0;top:-2px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-family:var(--serif);font-weight:900;color:var(--red);border:1.5px solid var(--red)}
+.steps li b{color:var(--ink);display:block}
+.install img{border-radius:14px}
+.note{font-size:13.5px;color:var(--mute);border-left:2px solid var(--line);padding-left:14px}
+@media(max-width:860px){.install{grid-template-columns:1fr}}
+
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:0 36px}
+.keys div{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--line);font-size:14.5px;color:var(--ink2)}
+@media(max-width:860px){.keys{grid-template-columns:1fr}}
+
+.trust{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+@media(max-width:860px){.trust{grid-template-columns:1fr}}
+
+footer{border-top:1px solid var(--line);padding:38px 0 54px;color:var(--mute);font-size:13.5px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:10px 26px;align-items:center}
+footer a{text-decoration:none;color:var(--ink2)}
+footer a:hover{color:var(--red)}
+footer .sp{margin-right:auto}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="brand" href="#top"><img src="img/icon.png" alt="">岁时</a>
+  <a class="link opt" href="#features">功能</a>
+  <a class="link opt" href="#shots">截图</a>
+  <a class="link opt" href="#install">安装</a>
+  <a class="link" href="https://github.com/Panmax/suishi">GitHub</a>
+</div></nav>
+
+<header class="wrap hero" id="top">
+  <div>
+    <h1>岁时<span class="seal">万年历</span></h1>
+    <div class="tag">为中国人设计的 Mac 菜单栏日历</div>
+    <p>农历、节气、法定假日与调休，周一开头。点一下菜单栏，就看清今天、这个月和下一个假期，<b>顺手记一笔</b>。</p>
+    <div class="cta">
+      <a class="btn primary" id="dl" href="https://github.com/Panmax/suishi/releases/latest">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+        <span id="dl-text">免费下载</span></a>
+      <a class="btn ghost" href="https://github.com/Panmax/suishi">查看源码</a>
+    </div>
+    <div class="meta">macOS 14 及以上 · Apple 芯片与 Intel 通用 · MIT 开源</div>
+    <div class="picker" id="picker" aria-label="主题预览"></div>
+  </div>
+  <div class="stage"><img class="shot" id="shot" src="img/theme-xuan.webp" width="720" height="1296" alt="岁时面板：月历、农历、节假日与当日详情"></div>
+</header>
+
+<section class="rule"><div class="wrap">
+  <blockquote>颜色只表达一件事：<br><em>红色 = 不用上班。</em></blockquote>
+  <div>
+    <p style="margin:0;color:var(--ink2)">周末和法定假日是红的；调休要上班的周末会变回黑色，并盖一个小小的「班」字。不用再对着放假通知一天一天数。</p>
+    <div class="chips">
+      <span class="chip"><b>休</b>法定假日</span>
+      <span class="chip work"><b>班</b>调休上班</span>
+      <span class="chip"><b>廿三</b>农历与节气</span>
+    </div>
+  </div>
+</div></section>
+
+<section id="features"><div class="wrap">
+  <div class="eyebrow">功能</div>
+  <h2>只做一件事，把它做好</h2>
+  <p class="lead">macOS 自带日历缺农历、缺节气、缺调休，还是周日开头。岁时把这些补齐，放进菜单栏。</p>
+  <div class="grid">
+    <div class="f"><div class="ic">历</div><h3>一眼看懂的月历</h3><p>周一开头，固定六行不跳动。农历、二十四节气、传统与公历节日，法定假日「休」、调休「班」整块着色。</p></div>
+    <div class="f"><div class="ic">详</div><h3>每一天的细节</h3><p>干支、生肖、星座，距下一节气和下一个假期还有几天，数九三伏，黄历宜忌（可关闭）。</p></div>
+    <div class="f"><div class="ic">记</div><h3>记录与标记</h3><p>每天一段记录，自动保存。朱砂、藤黄、竹青、黛蓝、紫檀五色标记，全部记录可搜索。</p></div>
+    <div class="f"><div class="ic">云</div><h3>iCloud 同步</h3><p>记录存在你自己的 iCloud 云盘，多台 Mac 按天合并。也可以导出、导入 JSON。</p></div>
+    <div class="f"><div class="ic">跳</div><h3>快速跳转</h3><p>年份面板、直接输入日期，或者点一个节日、节气直接跳过去。支持 1901–2099 年。</p></div>
+    <div class="f"><div class="ic">算</div><h3>间隔与工作日</h3><p>按住 <kbd>⇧</kbd> 点另一天，算出相隔几天、其中多少个工作日，调休也算在内。</p></div>
+    <div class="f"><div class="ic">色</div><h3>六套主题</h3><p>宣纸、青瓷、黛蓝、樱粉、墨白、系统，每套都有浅色与深色。面板大小可以拖动调整。</p></div>
+    <div class="f"><div class="ic">假</div><h3>假期自动更新</h3><p>国务院每年发布放假安排后，数据会自动同步到 App，不需要等新版本。</p></div>
+    <div class="f"><div class="ic">轻</div><h3>原生、安静</h3><p>SwiftUI 原生应用，不占 Dock。空闲时 CPU 为 0，安装包不到 3 MB。</p></div>
+  </div>
+</div></section>
+
+<section id="shots" style="padding-top:20px"><div class="wrap">
+  <div class="eyebrow">截图</div>
+  <h2>细节</h2>
+  <p class="lead">每个浮层都可以只用键盘操作，按 <kbd>esc</kbd> 逐层退出。</p>
+  <div class="gallery">
+    <figure><img loading="lazy" src="img/spring-festival.webp" width="720" height="1296" alt="春节假期的月历"><figcaption><b>假期与调休</b>春节连休与补班一目了然</figcaption></figure>
+    <figure><img loading="lazy" src="img/picker.webp" width="720" height="1296" alt="跳转页"><figcaption><b>跳转</b>点节日、节气直接到那一天</figcaption></figure>
+    <figure><img loading="lazy" src="img/range.webp" width="720" height="1296" alt="日期间隔计算"><figcaption><b>间隔计算</b>相隔天数与工作日</figcaption></figure>
+    <figure><img loading="lazy" src="img/notes.webp" width="720" height="1296" alt="全部记录列表"><figcaption><b>全部记录</b>按将来与过去分组，可搜索</figcaption></figure>
+  </div>
+</div></section>
+
+<section id="install" class="rule"><div class="wrap install">
+  <div>
+    <div class="eyebrow">安装</div>
+    <h2>拖一下，就装好了</h2>
+    <ol class="steps" style="margin-top:26px">
+      <li><b>下载 DMG</b>打开后把「岁时」拖到「应用程序」。</li>
+      <li><b>首次打开</b>在「应用程序」里右键点按岁时，选「打开」。</li>
+      <li><b>开始使用</b>点菜单栏里的日历图标，或按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd>。</li>
+    </ol>
+    <a class="btn primary" id="dl2" href="https://github.com/Panmax/suishi/releases/latest">下载最新版</a>
+    <p class="note" style="margin-top:24px">岁时目前没有 Apple 开发者签名，所以第一次打开需要右键确认一次。代码完全开源，可以自行构建。</p>
+  </div>
+  <img loading="lazy" src="img/dmg.webp" width="1504" height="1128" alt="安装引导页：把岁时拖到应用程序">
+</div></section>
+
+<section><div class="wrap">
+  <div class="eyebrow">快捷键</div>
+  <h2 style="margin-bottom:26px">手不离键盘</h2>
+  <div class="keys">
+    <div><span>呼出 / 收起（全局）</span><span><kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd></span></div>
+    <div><span>回到今天</span><span><kbd>T</kbd></span></div>
+    <div><span>上 / 下个月</span><span><kbd>←</kbd><kbd>→</kbd></span></div>
+    <div><span>上 / 下一年</span><span><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd></span></div>
+    <div><span>前 / 后一天</span><span><kbd>⌥</kbd><kbd>←</kbd><kbd>→</kbd></span></div>
+    <div><span>写记录</span><span><kbd>⏎</kbd></span></div>
+    <div><span>计算间隔</span><span><kbd>⇧</kbd> + 点击</span></div>
+    <div><span>设置</span><span><kbd>⌘</kbd><kbd>,</kbd></span></div>
+    <div><span>退出编辑 / 关闭</span><span><kbd>esc</kbd></span></div>
+  </div>
+</div></section>
+
+<section style="padding-top:10px"><div class="wrap">
+  <div class="trust">
+    <div class="f"><div class="ic">私</div><h3>数据在你手里</h3><p>没有账号、没有统计、没有广告。记录只存在本机和你自己的 iCloud 云盘。</p></div>
+    <div class="f"><div class="ic">源</div><h3>MIT 开源</h3><p>全部代码在 GitHub 上。历法计算基于 lunar-javascript，假期数据来自国务院公告。</p></div>
+    <div class="f"><div class="ic">免</div><h3>永久免费</h3><p>没有内购，没有专业版。觉得好用，去 GitHub 点个 Star 就是最大的支持。</p></div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <span class="sp">岁时 · MIT License · © 2026 Panmax</span>
+  <a href="https://github.com/Panmax/suishi">GitHub</a>
+  <a href="https://github.com/Panmax/suishi/releases">更新日志</a>
+  <a href="https://github.com/Panmax/suishi/issues">反馈问题</a>
+</div></footer>
+
+<script>
+const THEMES=[
+ {id:'xuan',name:'宣纸',l:['F6F2EA','FBF9F4','22201C','5E584F','9C958A','B9442F','3E7560'],d:['17171A','1F1F23','ECE6DA','B5AEA2','77716A','E06A52','83B89F']},
+ {id:'celadon',name:'青瓷',l:['EDF2EE','F7FAF7','1E2A26','4F5F58','8A9A92','B5495B','2F7A68'],d:['131917','1A2320','E3ECE7','A9B8B1','6D7C75','E07A8A','7CC3AE']},
+ {id:'indigo',name:'黛蓝',l:['EDF0F5','F8FAFC','1C2430','4E5A6A','8C96A3','C24A3A','2E6E9E'],d:['11151E','19202D','E4E9F2','A7B1C2','6B7588','E5735F','7FB2E0']},
+ {id:'sakura',name:'樱粉',l:['FAF0F1','FFF8F8','2B1F22','6A5458','A8939A','C8485F','5E8C6A'],d:['1B1416','251C1F','F3E6E9','C3ADB3','85707A','F07C93','8DBF9A']},
+ {id:'ink',name:'墨白',l:['F3F3F1','FFFFFF','111111','4A4A4A','9A9A9A','9E3B2E','5C5C5C'],d:['0E0E0F','19191B','F2F2F2','B0B0B0','6E6E6E','D9705E','A8A8A8']},
+ {id:'system',name:'系统',l:['ECECEC','FFFFFF','000000','555555','999999','0A84FF','30A46C'],d:['1E1E1E','2A2A2A','FFFFFF','BBBBBB','777777','0A84FF','30D158']},
+];
+const KEYS=['paper','card','ink','ink2','mute','red','green'];
+const mq=matchMedia('(prefers-color-scheme: dark)');
+let cur='xuan',dark=mq.matches;
+const picker=document.getElementById('picker'),shot=document.getElementById('shot');
+function apply(){
+  const t=THEMES.find(x=>x.id===cur),set=dark?t.d:t.l;
+  KEYS.forEach((k,i)=>document.documentElement.style.setProperty('--'+k,'#'+set[i]));
+  document.documentElement.style.colorScheme=dark?'dark':'light';
+  shot.src='img/theme-'+cur+(dark?'-dark':'')+'.webp';
+  picker.querySelectorAll('.sw[data-id]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===cur));
+  modeBtn.textContent=dark?'☾ 深色':'☀ 浅色';
+}
+THEMES.forEach(t=>{
+  const b=document.createElement('button');b.className='sw';b.dataset.id=t.id;
+  b.innerHTML='<i style="--a:#'+t.l[0]+';--b:#'+t.l[5]+'"></i>'+t.name;
+  b.onclick=()=>{cur=t.id;apply()};picker.appendChild(b);
+});
+const modeBtn=document.createElement('button');modeBtn.className='sw mode';
+modeBtn.onclick=()=>{dark=!dark;apply()};picker.appendChild(modeBtn);
+mq.addEventListener('change',e=>{dark=e.matches;apply()});
+apply();
+
+fetch('https://api.github.com/repos/Panmax/suishi/releases/latest').then(r=>r.ok?r.json():null).then(j=>{
+  if(!j)return;const a=(j.assets||[]).find(x=>x.name.endsWith('.dmg'));if(!a)return;
+  for(const id of['dl','dl2'])document.getElementById(id).href=a.browser_download_url;
+  document.getElementById('dl-text').textContent='免费下载 '+j.tag_name;
+}).catch(()=>{});
+</script>
+</body>
+</html>
