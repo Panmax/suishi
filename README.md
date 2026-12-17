@@ -102,7 +102,9 @@ macOS 自带的日历缺农历、缺节气、缺调休，周日开头；网页�
 
 ## 安装
 
-**下载**：到 [Releases](https://github.com/Panmax/suishi/releases/latest) 下载 `Suishi-x.y.z.zip`，解压后把「岁时」拖进「应用程序」。
+**下载**：到 [Releases](https://github.com/Panmax/suishi/releases/latest) 下载 `Suishi-x.y.z.dmg`，打开后把「岁时」拖到「应用程序」。
+
+<img src="docs/dmg.png" width="560" alt="DMG 安装引导">
 
 > 岁时没有做 Apple 公证。第一次打开时请 **右键 → 打开**，或者在终端执行：
 > ```bash
@@ -114,6 +116,7 @@ macOS 自带的日历缺农历、缺节气、缺调休，周日开头；网页�
 ```bash
 git clone https://github.com/Panmax/suishi.git && cd suishi
 ./install.sh          # 构建 → 安装到 ~/Applications → 启动
+./scripts/make-dmg.sh # 打包带安装引导页的 DMG
 ```
 
 > 菜单栏图标太多时，新图标可能被刘海或菜单栏管理工具藏起来：按住 <kbd>⌘</kbd> 把它拖到右侧，或者直接用 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd>。
