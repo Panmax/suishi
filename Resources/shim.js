@@ -10,7 +10,8 @@ var SUISHI = (function () {
   var LUNAR_FEST = { '1-1': '春节', '1-15': '元宵节', '2-2': '龙抬头', '5-5': '端午节', '7-7': '七夕', '7-15': '中元节',
     '8-15': '中秋节', '9-9': '重阳节', '12-8': '腊八节' };
   var opts = { intl: true, xiaonian: 'north' };
-  var cache = {};
+  // Per-day derived values (plain strings/flags only — caching lunar-javascript objects costs ~3 MB per month).
+  var cache = {}, cacheSize = 0, CACHE_MAX = 4000;
   // Online holiday data (data/holidays.json). A year present here fully replaces the built-in data for that year.
   var overrides = {};      // year -> { 'YYYY-MM-DD': { n: name, w: isWorkday } }
   var overrideMeta = { updated: '', source: '' };
@@ -48,6 +49,7 @@ var SUISHI = (function () {
   function info(y, m, d) {
     var k = key(y, m, d);
     if (cache[k]) return cache[k];
+    if (cacheSize >= CACHE_MAX) { cache = {}; cacheSize = 0; }
     var lunar = Solar.fromYmd(y, m, d).getLunar();
     var lm = lunar.getMonth(), ld = lunar.getDay(), leap = lm < 0;
     var fest = [];
@@ -66,12 +68,12 @@ var SUISHI = (function () {
     fest = fest.filter(function (f) { return opts.intl || !INTL[f.n]; });
     var h = getHol(y, m, d);
     var r = {
-      lunar: lunar, leap: leap, lm: lm, ld: ld, fest: fest, jq: lunar.getJieQi(),
+      leap: leap, lm: lm, ld: ld, fest: fest, jq: lunar.getJieQi(),
       monthName: (leap ? '闰' : '') + lunar.getMonthInChinese().replace('闰', '') + '月',
       dayName: lunar.getDayInChinese(),
       hol: h
     };
-    cache[k] = r;
+    cache[k] = r; cacheSize++;
     return r;
   }
   function sub(i) {
@@ -111,21 +113,21 @@ var SUISHI = (function () {
     // json: contents of data/holidays.json → returns { years: [...], coverage }
     setHolidayData: function (json) {
       var data = JSON.parse(json), next = {};
-      Object.keys(data.years || {}).forEach(function (ys) {
-        var y = +ys, map = {}, days = data.years[ys].days || [];
+      Object.keys((data && data.years) || {}).forEach(function (ys) {
+        var y = +ys, map = {}, n = 0, entry = data.years[ys], days = entry && Array.isArray(entry.days) ? entry.days : [];
         if (!(y > 2000 && y < 2200) || !days.length) return;
         days.forEach(function (dd) {
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(dd.date) || +dd.date.slice(0, 4) !== y) return;
-          map[dd.date] = { n: String(dd.name || '节假日').split('、')[0], w: !dd.off };
+          if (!dd || typeof dd.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dd.date) || +dd.date.slice(0, 4) !== y) return;
+          map[dd.date] = { n: String(dd.name || '节假日').split('、')[0], w: !dd.off }; n++;
         });
-        next[y] = map;
+        if (n) next[y] = map;    // a year with no usable entries must not wipe the built-in data
       });
-      overrides = next; overrideMeta = { updated: data.updated || '', source: data.source || '' }; cache = {};
+      overrides = next; overrideMeta = { updated: data.updated || '', source: data.source || '' }; cache = {}; cacheSize = 0;
       return JSON.stringify({ years: Object.keys(next).map(Number), coverage: coverage() });
     },
     coverage: function () { return JSON.stringify({ coverage: coverage(), updated: overrideMeta.updated }); },
 
-    setOptions: function (json) { var o = JSON.parse(json); opts.intl = !!o.intl; opts.xiaonian = o.xiaonian || 'north'; cache = {}; return '{}'; },
+    setOptions: function (json) { var o = JSON.parse(json); opts.intl = !!o.intl; opts.xiaonian = o.xiaonian || 'north'; cache = {}; cacheSize = 0; return '{}'; },
 
     month: function (y, m) {
       var offset = (weekday(y, m, 1) + 6) % 7;
@@ -140,16 +142,16 @@ var SUISHI = (function () {
           tip: it.monthName + it.dayName + (it.hol ? ' · ' + it.hol.name + (it.hol.work ? '调休上班' : '放假') : '')
         });
       }
-      var a = info(y, m, 1), b = info(y, m, daysIn(y, m));
+      var a = info(y, m, 1), b = info(y, m, daysIn(y, m)), bl = Solar.fromYmd(y, m, daysIn(y, m)).getLunar();
       var months = a.monthName === b.monthName ? a.monthName : a.monthName + ' – ' + b.monthName;
       return JSON.stringify({
         title: CN_NUM[m] + '月', year: y,
-        gz: b.lunar.getYearInGanZhi() + b.lunar.getYearShengXiao() + '年 · ' + months, cells: cells
+        gz: bl.getYearInGanZhi() + bl.getYearShengXiao() + '年 · ' + months, cells: cells
       });
     },
 
     day: function (y, m, d) {
-      var it = info(y, m, d), L = it.lunar, self = [y, m, d];
+      var it = info(y, m, d), L = Solar.fromYmd(y, m, d).getLunar(), self = [y, m, d];
       var chips = [];
       if (it.hol) chips.push({ t: it.hol.work ? '调休上班 · ' + it.hol.name : it.hol.name + ' · 放假', k: it.hol.work ? '' : 'r' });
       it.fest.forEach(function (f) { if (!it.hol || it.hol.name.indexOf(f.n.slice(0, 2)) !== 0) chips.push({ t: f.n, k: 'r' }); });
@@ -164,8 +166,9 @@ var SUISHI = (function () {
         : [[nj.getName() + ' · ' + md(njd) + '，还有 ', ''], [String(diff(self, njd)), 'em'], [' 天', ''], ['（上一节气' + pj.getName() + '）', 'mute']];
 
       var blocks = holidayBlocks(y).filter(function (b) { return diff(self, b.end) >= 0; });
-      var pending = !hasData(y) ? y : (!hasData(y + 1) ? y + 1 : 0);
-      var hol = [[pending ? pending + ' 年放假安排尚未公布（通常前一年 11 月发布，发布后自动同步）' : '暂无已公布的放假安排', 'mute']];
+      var cov = coverage(), pending = y > cov ? y : (y + 1 > cov ? y + 1 : 0);
+      var hol = [[pending ? pending + ' 年放假安排尚未公布（通常前一年 11 月发布，发布后自动同步）'
+        : !hasData(y) ? '暂无 ' + y + ' 年的放假数据（收录 2001 年起）' : '暂无已公布的放假安排', 'mute']];
       if (blocks.length) {
         var b = blocks[0];
         if (diff(b.start, self) >= 0) {
@@ -207,14 +210,18 @@ var SUISHI = (function () {
     // All festivals and solar terms of a year, for the jump page.
     yearEvents: function (y) {
       var fest = [], terms = [], months = [];
+      if (!(y >= 1901 && y <= 2099)) return JSON.stringify({ gz: '', fest: fest, terms: terms, months: months });
       for (var m = 1; m <= 12; m++) {
         var offName = '', mainName = '';
         for (var d = 1, n = daysIn(y, m); d <= n; d++) {
           var it = info(y, m, d), wd = WEEK[weekday(y, m, d)];
           if (it.hol && !it.hol.work && !offName) offName = it.hol.name.replace(/节$/, '') === '元旦' ? '元旦' : it.hol.name;
           if (!mainName) it.fest.forEach(function (f) { if (f.main && !mainName) mainName = f.n; });
+          var dayOff = !!(it.hol && !it.hol.work);
           it.fest.forEach(function (f) {
-            fest.push({ n: f.n, m: m, d: d, w: '周' + wd, main: !!f.main, off: !!(it.hol && !it.hol.work) });
+            // a minor festival inside another holiday's break (青年节 in the 劳动节 break) is not itself a day off
+            var own = dayOff && (f.main || it.hol.name.indexOf(f.n.slice(0, 2)) === 0);
+            fest.push({ n: f.n, m: m, d: d, w: '周' + wd, main: !!f.main, off: own });
           });
           if (it.jq) {
             terms.push({ n: it.jq, m: m, d: d, w: '周' + wd });

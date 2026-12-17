@@ -4,12 +4,15 @@ import Carbon.HIToolbox
 import Combine
 import UniformTypeIdentifiers
 
-/// Opt-in debug log: `defaults write app.suishi.calendar debug -bool true` → /tmp/suishi-debug.log
+/// Opt-in debug log: `defaults write app.suishi.calendar debug -bool true` → ~/Library/Logs/Suishi/debug.log
 func dlog(_ s: String) {
     guard UserDefaults.standard.bool(forKey: "debug") else { return }
-    let line = "\(Date().timeIntervalSince1970) \(s)\n"
-    if let h = FileHandle(forWritingAtPath: "/tmp/suishi-debug.log") { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); h.closeFile() }
-    else { try? line.write(toFile: "/tmp/suishi-debug.log", atomically: true, encoding: .utf8) }
+    let dir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/Suishi", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let url = dir.appendingPathComponent("debug.log")
+    let line = Data("\(Date().timeIntervalSince1970) \(s)\n".utf8)
+    if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(line); try? h.close() }
+    else { try? line.write(to: url) }
 }
 
 final class SuishiPanel: NSPanel {
@@ -67,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // live resize: keep the top-left corner where it is while dragging
         model.$panelW.combineLatest(model.$panelH).dropFirst().removeDuplicates { $0 == $1 }.sink { [weak self] w, h in
             guard let self, self.panel.isVisible else { return }
+            let w = min(w, self.model.screenLimit.width), h = min(h, self.model.screenLimit.height)
             let f = self.panel.frame
             self.panel.setFrame(NSRect(x: f.minX, y: f.maxY - h, width: w, height: h), display: true)
             self.panel.invalidateShadow()
@@ -87,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.model.refreshDay() }
     }
 
-    func applicationWillTerminate(_ n: Notification) { model.syncNowBlocking() }
+    func applicationWillTerminate(_ n: Notification) { model.flushOnQuit() }
 
     // MARK: status item
 
@@ -197,6 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dlog("hide \(Thread.callStackSymbols.prefix(4).joined(separator: " | "))")
         panel.orderOut(nil)
         lastHide = Date()
+        model.hoverGrid = false          // the grid's hover-exit may never arrive once the panel is gone
         model.writeNotes()
         if let m = outsideMonitor { NSEvent.removeMonitor(m); outsideMonitor = nil }
     }
@@ -211,7 +216,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) } ?? NSScreen.main!
         let vf = screen.visibleFrame
-        let W = model.panelW, H = min(model.panelH, vf.height - 12)
+        let limit = CGSize(width: vf.width - 16, height: vf.height - 12)
+        if model.screenLimit != limit { model.screenLimit = limit }      // content is laid out at the same size
+        let W = model.shownW, H = model.shownH
         var x = anchor.midX - W / 2
         x = min(max(x, vf.minX + 8), vf.maxX - W - 8)
         let y = max(vf.minY + 6, min(anchor.minY, vf.maxY) - H - 6)
@@ -244,8 +251,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func handleKey(_ e: NSEvent) -> Bool {
         dlog("key code=\(e.keyCode) chars=\(e.charactersIgnoringModifiers ?? "") fr=\(String(describing: panel.firstResponder))")
         let editing = panel.firstResponder is NSTextView
+        // composing with an input method (pinyin…): every key, Esc included, belongs to the IME
+        if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }
         let flags = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags.contains(.command) {
+            // No main menu in a menu-bar app, so the standard edit shortcuts are routed by hand.
+            if editing, let ch = e.charactersIgnoringModifiers?.lowercased() {
+                let edit: [String: Selector] = [
+                    "x": #selector(NSText.cut(_:)), "c": #selector(NSText.copy(_:)), "v": #selector(NSText.paste(_:)),
+                    "a": #selector(NSText.selectAll(_:)), "z": flags.contains(.shift) ? Selector(("redo:")) : Selector(("undo:")),
+                ]
+                if let sel = edit[ch] { return NSApp.sendAction(sel, to: nil, from: self) }
+            }
             if e.charactersIgnoringModifiers == "w" { hidePanel(); return true }
             if e.charactersIgnoringModifiers == "," { model.overlay = .settings; return true }
             if e.charactersIgnoringModifiers == "q" { NSApp.terminate(nil); return true }
@@ -299,7 +316,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         p.nameFieldStringValue = "岁时记录-\(YMD.today.key).json"
         p.level = .popUpMenu + 1
         NSApp.activate()
-        if p.runModal() == .OK, let url = p.url, let data = model.exportData() { try? data.write(to: url, options: .atomic) }
+        guard p.runModal() == .OK, let url = p.url else { return }
+        do {
+            guard let data = model.exportData() else { throw CocoaError(.fileWriteUnknown) }
+            try data.write(to: url, options: .atomic)
+        } catch {
+            let a = NSAlert()
+            a.messageText = "导出失败"
+            a.informativeText = error.localizedDescription
+            a.window.level = .popUpMenu + 1
+            a.runModal()
+        }
     }
 
     func importNotes() {

@@ -37,4 +37,4 @@ jobs:
           # Refresh the CDN copy that the app downloads
           curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/data/holidays.json" || true
       # GitHub pauses scheduled workflows after 60 days without repo activity; keep this one alive without dummy commits.
-      - uses: liskin/gh-workflow-keepalive@v1
+      - uses: liskin/gh-workflow-keepalive@f72ff1a1336129f29bf0166c0fd0ca6cf1bcb38c # v1

@@ -6,6 +6,7 @@ struct Note: Codable, Equatable {
     var t: String
     var c: Int
     var u: Double? = nil          // last modified (unix time) — used to merge across Macs
+    static let colorCount = 6     // 0 = none + 朱砂 藤黄 竹青 黛蓝 紫檀 (see T.marks)
     var isEmpty: Bool { t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && c == 0 }
 }
 
@@ -54,7 +55,11 @@ final class AppModel: ObservableObject {
     @Published var icloud: Bool = false
     @Published var panelW: CGFloat = PANEL_W
     @Published var panelH: CGFloat = PANEL_H
-    var cellHeight: CGFloat { min(64, max(44, 46 * panelW / PANEL_W)) }
+    /// Largest panel the current screen can show; the saved size is kept but displayed no larger than this.
+    @Published var screenLimit = CGSize(width: CGFloat.infinity, height: .infinity)
+    var shownW: CGFloat { min(panelW, screenLimit.width) }
+    var shownH: CGFloat { min(panelH, screenLimit.height) }
+    var cellHeight: CGFloat { min(64, max(44, 46 * shownW / PANEL_W)) }
     @Published var syncStatus = ""
     @Published var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
 
@@ -123,17 +128,19 @@ final class AppModel: ObservableObject {
         var y = viewY, m = viewM + n
         while m < 1 { m += 12; y -= 1 }
         while m > 12 { m -= 12; y += 1 }
+        guard YMD.range.contains(y) else { return }
         viewY = y; viewM = m
     }
-    func go(years n: Int) { viewY = min(2099, max(1901, viewY + n)) }
+    func go(years n: Int) { viewY = min(YMD.range.upperBound, max(YMD.range.lowerBound, viewY + n)) }
     func select(_ d: YMD, shift: Bool = false) {
+        guard d.isValid else { return }
         if shift { rangeEnd = (d == selected) ? nil : d }
         else { selected = d; rangeEnd = nil }
         if d.y != viewY || d.m != viewM { viewY = d.y; viewM = d.m }
     }
     func resizePanel(to s: CGSize) {
-        let w = (min(PANEL_MAX.width, max(PANEL_MIN.width, s.width))).rounded()
-        let h = (min(PANEL_MAX.height, max(PANEL_MIN.height, s.height))).rounded()
+        let w = min(PANEL_MAX.width, screenLimit.width, max(PANEL_MIN.width, s.width)).rounded()
+        let h = min(PANEL_MAX.height, screenLimit.height, max(PANEL_MIN.height, s.height)).rounded()
         if w != panelW { panelW = w }
         if h != panelH { panelH = h }
     }
@@ -161,9 +168,15 @@ final class AppModel: ObservableObject {
         scheduleSave()
     }
     private func loadNotes() {
-        guard let data = try? Data(contentsOf: localURL),
-              let f = try? JSONDecoder().decode(NotesFile.self, from: data) else { return }
-        notes = f.notes
+        guard let data = try? Data(contentsOf: localURL) else { return }
+        guard let f = try? JSONDecoder().decode(NotesFile.self, from: data) else {
+            // Unreadable (hand-edited, or written by a newer version): keep a copy instead of overwriting it later.
+            let backup = localURL.deletingLastPathComponent().appendingPathComponent("notes.unreadable-\(Int(Date().timeIntervalSince1970)).json")
+            try? FileManager.default.copyItem(at: localURL, to: backup)
+            NSLog("Suishi: notes.json unreadable, backed up to \(backup.path)")
+            return
+        }
+        notes = Self.sanitize(f.notes)
     }
     private func scheduleSave() {
         saveWork?.cancel()
@@ -171,30 +184,61 @@ final class AppModel: ObservableObject {
         saveWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
     }
-    static func encode(_ notes: [String: Note]) -> Data? {
-        let cutoff = Date().timeIntervalSince1970 - 180 * 86400       // forget tombstones after 180 days
-        let kept = notes.filter { !$0.value.isEmpty || ($0.value.u ?? 0) > cutoff }
-        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try? enc.encode(NotesFile(app: "suishi", v: 2, notes: kept))
+    /// Drops entries the UI cannot show: impossible dates, non-canonical keys ("2027-2-5" → "2027-02-05"),
+    /// colour indexes out of range. Applied to everything read from disk, iCloud or an import.
+    static func sanitize(_ notes: [String: Note]) -> [String: Note] {
+        var out: [String: Note] = [:]
+        for (k, n) in notes {
+            guard let d = YMD(key: k) else { continue }
+            var n = n
+            n.c = min(max(n.c, 0), Note.colorCount - 1)
+            if let cur = out[d.key], (cur.u ?? 0) >= (n.u ?? 0) { continue }
+            out[d.key] = n
+        }
+        return out
     }
-    /// Per-day merge: the newer edit wins; ties keep `a`.
+    /// What actually gets written: tombstones are forgotten after 180 days.
+    static func pruned(_ notes: [String: Note]) -> [String: Note] {
+        let cutoff = Date().timeIntervalSince1970 - 180 * 86400
+        return notes.filter { !$0.value.isEmpty || ($0.value.u ?? 0) > cutoff }
+    }
+    static func encode(_ notes: [String: Note]) -> Data? {
+        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try? enc.encode(NotesFile(app: "suishi", v: NotesFile.version, notes: pruned(notes)))
+    }
+    /// Per-day merge: the newer edit wins; equal timestamps keep `a`.
+    /// Two notes without timestamps (saved by 1.0.x) can't be ordered, so their texts are combined instead of one being dropped.
     static func merge(_ a: [String: Note], _ b: [String: Note]) -> [String: Note] {
         var out = a
-        for (k, v) in b where (v.u ?? 0) > (out[k]?.u ?? -1) { out[k] = v }
+        for (k, v) in b {
+            guard let cur = out[k] else { out[k] = v; continue }
+            if cur == v { continue }
+            if cur.u == nil && v.u == nil { out[k] = combineLegacy(cur, v) }
+            else if (v.u ?? 0) > (cur.u ?? 0) { out[k] = v }
+        }
         return out
+    }
+    static func combineLegacy(_ a: Note, _ b: Note) -> Note {
+        let ta = a.t.trimmingCharacters(in: .whitespacesAndNewlines), tb = b.t.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t: String
+        if tb.isEmpty || ta.contains(tb) { t = a.t }
+        else if ta.isEmpty || tb.contains(ta) { t = b.t }
+        else { t = a.t + "\n\n" + b.t }
+        return Note(t: t, c: a.c != 0 ? a.c : b.c, u: Date().timeIntervalSince1970)
     }
     func writeNotes() {
         saveWork?.cancel(); saveWork = nil
         guard let data = Self.encode(notes) else { return }
-        try? data.write(to: localURL, options: .atomic)        // local copy is always kept
-        if icloud { cloudWrite(data) }
+        do { try data.write(to: localURL, options: .atomic) }       // local copy is always kept
+        catch { NSLog("Suishi: saving notes failed: \(error)") }
+        if icloud { localGen += 1; cloudSync(force: true) }
     }
     func exportData() -> Data? { Self.encode(visibleNotes) }
     func importData(_ data: Data) -> Int {
         guard let f = try? JSONDecoder().decode(NotesFile.self, from: data) else { return -1 }
         var n = 0
         let now = Date().timeIntervalSince1970
-        for (k, v) in f.notes where YMD(key: k) != nil && !v.isEmpty {
+        for (k, v) in Self.sanitize(f.notes) where !v.isEmpty {
             var v = v; v.u = max(v.u ?? 0, now); notes[k] = v; n += 1
         }
         writeNotes()
@@ -205,6 +249,8 @@ final class AppModel: ObservableObject {
     private let cloudQueue = DispatchQueue(label: "suishi.cloud")
     private var cloudSeen: Date?          // modification date of the cloud file we last merged
     private var cloudTimer: Timer?
+    private var cloudBusy = false
+    private var localGen = 0, syncedGen = 0   // differ while local edits haven't reached the cloud file
 
     func setICloud(_ on: Bool) {
         guard on != icloud else { return }
@@ -215,81 +261,148 @@ final class AppModel: ObservableObject {
         icloud = on
         ud.set(on, forKey: "icloud")
         cloudTimer?.invalidate(); cloudTimer = nil
-        if on { cloudSync() } else { syncStatus = "" }
+        cloudSeen = nil
+        if on { localGen += 1; cloudSync(force: true) } else { syncStatus = "" }
     }
 
-    /// Read the cloud file (coordinated, off the main thread), merge, and write back if we have newer edits.
+    /// Merge with the cloud file off the main thread. Polls every 5 s; cheap when nothing changed on either side.
     func cloudSync(force: Bool = false) {
         guard icloud else { return }
         if cloudTimer == nil {
             cloudTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.cloudSync() }
         }
-        let url = cloudFile
+        guard !cloudBusy else { return }          // the running pass re-checks `localGen` when it finishes
+        let url = cloudFile, local = notes, gen = localGen, seen = cloudSeen, dirty = localGen != syncedGen
+        cloudBusy = true
         cloudQueue.async { [weak self] in
-            let fm = FileManager.default
-            try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let mdate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-            let placeholder = fm.fileExists(atPath: url.deletingLastPathComponent().appendingPathComponent(".notes.json.icloud").path)
-            if placeholder { try? fm.startDownloadingUbiquitousItem(at: url) }
+            let mdate = Self.cloudModified(url)
+            if !force, !dirty, mdate != nil, mdate == seen {          // nothing new on either side
+                DispatchQueue.main.async { self?.cloudBusy = false }
+                return
+            }
+            let r = Self.exchange(local: local, url: url)
             DispatchQueue.main.async {
                 guard let self else { return }
-                if !force, mdate != nil, mdate == self.cloudSeen { return }      // nothing new
-                self.cloudQueue.async {
-                    var remote: [String: Note]? = nil
-                    var err: NSError?
-                    NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &err) { u in
-                        if let d = try? Data(contentsOf: u) { remote = (try? JSONDecoder().decode(NotesFile.self, from: d))?.notes }
-                    }
-                    DispatchQueue.main.async {
-                        let merged = Self.merge(self.notes, remote ?? [:])
-                        if merged != self.notes { self.notes = merged; try? Self.encode(merged)?.write(to: self.localURL, options: .atomic) }
-                        if remote == nil || merged != remote! {
-                            if let data = Self.encode(merged) { self.cloudWrite(data) }
-                        } else {
-                            self.cloudSeen = mdate
-                            self.cloudStatus()
-                        }
-                    }
-                }
+                self.cloudBusy = false
+                self.applyExchange(r, gen: gen)
+                if self.icloud, r.error == nil, self.localGen != self.syncedGen { self.cloudSync(force: true) }
             }
         }
     }
 
-    private func cloudWrite(_ data: Data) {
-        let url = cloudFile
-        cloudQueue.async { [weak self] in
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            var err: NSError?
-            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forReplacing, error: &err) { u in
-                try? data.write(to: u, options: .atomic)
-            }
-            let mdate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.cloudSeen = mdate
-                if err != nil { self.syncStatus = "写入 iCloud 云盘失败：\(err!.localizedDescription)" } else { self.cloudStatus() }
-            }
+    private func applyExchange(_ r: Exchange, gen: Int) {
+        let merged = Self.merge(notes, r.notes)
+        if merged != notes {
+            notes = merged
+            try? Self.encode(merged)?.write(to: localURL, options: .atomic)
         }
-    }
-
-    /// Synchronous merge with the cloud file — used on quit and by the self-test.
-    func syncNowBlocking() {
-        guard icloud else { writeNotes(); return }
-        saveWork?.cancel(); saveWork = nil
-        let url = cloudFile
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var remote: [String: Note]? = nil
-        let coord = NSFileCoordinator(filePresenter: nil)
-        var err: NSError?
-        coord.coordinate(readingItemAt: url, options: [], error: &err) { u in
-            if let d = try? Data(contentsOf: u) { remote = (try? JSONDecoder().decode(NotesFile.self, from: d))?.notes }
-        }
-        notes = Self.merge(notes, remote ?? [:])
-        guard let data = Self.encode(notes) else { return }
-        try? data.write(to: localURL, options: .atomic)
-        coord.coordinate(writingItemAt: url, options: .forReplacing, error: &err) { u in try? data.write(to: u, options: .atomic) }
-        cloudSeen = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        if let e = r.error { syncStatus = e; return }       // cloudSeen/syncedGen untouched → retried on the next tick
+        cloudSeen = r.mdate
+        syncedGen = max(syncedGen, gen)
+        if merged != r.notes { localGen += 1 }            // edited while the merge ran → push again
         cloudStatus()
+    }
+
+    /// Synchronous merge with the cloud file — used by the self-test.
+    func syncNowBlocking() {
+        saveWork?.cancel(); saveWork = nil
+        guard icloud else { writeNotes(); return }
+        let gen = localGen
+        applyExchange(Self.exchange(local: notes, url: cloudFile), gen: gen)
+        try? Self.encode(notes)?.write(to: localURL, options: .atomic)
+    }
+
+    /// On quit: save locally at once; give the iCloud merge at most two seconds so quitting never hangs.
+    func flushOnQuit() {
+        let pending = saveWork != nil
+        saveWork?.cancel(); saveWork = nil
+        if let data = Self.encode(notes) { try? data.write(to: localURL, options: .atomic) }
+        guard icloud, pending || localGen != syncedGen else { return }
+        let local = notes, url = cloudFile, done = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async { _ = Self.exchange(local: local, url: url); done.signal() }
+        _ = done.wait(timeout: .now() + 2)
+    }
+
+    struct Exchange { var notes: [String: Note]; var error: String?; var mdate: Date? = nil }
+    enum CloudRead { case missing, ok([String: Note], [NSFileVersion]), failed(String) }
+
+    static func cloudModified(_ url: URL) -> Date? {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+    }
+
+    /// Read the cloud file, merge it with `local`, write the result back if it differs.
+    /// Never writes over a cloud file it could not read. Blocking: call off the main thread (or from the self-test).
+    static func exchange(local: [String: Note], url: URL) -> Exchange {
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent()
+        guard fm.fileExists(atPath: dir.deletingLastPathComponent().path) else {     // iCloud Drive switched off
+            return Exchange(notes: local, error: "iCloud 云盘当前不可用，记录只保存在本机")
+        }
+        if !fm.fileExists(atPath: dir.path) { try? fm.createDirectory(at: dir, withIntermediateDirectories: false) }
+        let merged: [String: Note], remote: [String: Note]?, conflicts: [NSFileVersion]
+        switch readCloud(url) {
+        case .failed(let msg): return Exchange(notes: local, error: msg)
+        case .missing:
+            if local.isEmpty { return Exchange(notes: local, error: nil) }
+            merged = local; remote = nil; conflicts = []
+        case .ok(let r, let c):
+            merged = merge(local, r); remote = r; conflicts = c
+        }
+        if pruned(merged) != remote || !conflicts.isEmpty, let data = encode(merged) {
+            if let e = writeCloud(data, to: url, resolving: conflicts) { return Exchange(notes: merged, error: e) }
+        }
+        return Exchange(notes: merged, error: nil, mdate: cloudModified(url))
+    }
+
+    static func readCloud(_ url: URL) -> CloudRead {
+        let fm = FileManager.default
+        let placeholder = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
+        let exists = fm.fileExists(atPath: url.path)
+        let status = (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]))?.ubiquitousItemDownloadingStatus
+        if fm.fileExists(atPath: placeholder.path) || (exists && status == .notDownloaded) {
+            try? fm.startDownloadingUbiquitousItem(at: url)
+            return .failed("正在从 iCloud 云盘下载记录，下载完成后自动合并")
+        }
+        guard exists else { return .missing }
+        var result: CloudRead = .failed("无法读取 iCloud 云盘中的记录")
+        var err: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &err) { u in
+            do {
+                let f = try JSONDecoder().decode(NotesFile.self, from: Data(contentsOf: u))
+                if (f.v ?? 0) > NotesFile.version {
+                    result = .failed("iCloud 中的记录来自更新版本的岁时，请升级后再同步"); return
+                }
+                var notes = sanitize(f.notes)
+                // Edits from two Macs that iCloud couldn't reconcile: fold every readable conflict copy in.
+                var folded: [NSFileVersion] = []
+                for v in NSFileVersion.unresolvedConflictVersionsOfItem(at: u) ?? [] {
+                    guard let d = try? Data(contentsOf: v.url), let cf = try? JSONDecoder().decode(NotesFile.self, from: d) else { continue }
+                    notes = merge(notes, sanitize(cf.notes)); folded.append(v)
+                }
+                result = .ok(notes, folded)
+            } catch {
+                result = .failed("iCloud 中的记录文件无法解析，已暂停同步以免覆盖（\(error.localizedDescription)）")
+            }
+        }
+        if let err { return .failed("读取 iCloud 云盘失败：\(err.localizedDescription)") }
+        return result
+    }
+
+    /// Coordinated write. Returns an error message on failure.
+    static func writeCloud(_ data: Data, to url: URL, resolving conflicts: [NSFileVersion]) -> String? {
+        var err: NSError?
+        var writeErr: Error?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forReplacing, error: &err) { u in
+            do {
+                try data.write(to: u, options: .atomic)
+                if !conflicts.isEmpty {
+                    conflicts.forEach { $0.isResolved = true }
+                    try? NSFileVersion.removeOtherVersionsOfItem(at: u)
+                }
+            } catch { writeErr = error }
+        }
+        let e: Error? = err ?? writeErr
+        return e.map { "写入 iCloud 云盘失败，稍后自动重试（\($0.localizedDescription)）" }
     }
 
     private func cloudStatus() {
@@ -304,7 +417,10 @@ final class AppModel: ObservableObject {
     }
 }
 
-struct NotesFile: Codable { var app: String?; var v: Int?; var notes: [String: Note] }
+struct NotesFile: Codable {
+    static let version = 2
+    var app: String?; var v: Int?; var notes: [String: Note]
+}
 
 /// Keeps public-holiday arrangements current without app updates.
 /// Data: data/holidays.json in the GitHub repo (synced daily from 国务院 notices by a GitHub Action).
@@ -316,6 +432,7 @@ final class HolidaySync {
     static var enabled = true
     unowned let model: AppModel
     private var current: (coverage: Int, updated: String) = (0, "")
+    private var currentData: Data?
     private var lastCheckKey = "holidayLastCheck"
 
     init(model: AppModel) { self.model = model }
@@ -329,20 +446,32 @@ final class HolidaySync {
     }
 
     /// Bundled copy vs. downloaded cache — use whichever is newer.
+    /// Bundled copy vs. downloaded cache — use the newest one the engine accepts.
     func loadLocal() {
-        var best: (Data, (coverage: Int, updated: String))?
+        var cands: [(url: URL, data: Data, meta: (coverage: Int, updated: String))] = []
         for url in [Bundle.main.url(forResource: "holidays", withExtension: "json"), cacheURL].compactMap({ $0 }) {
             guard let d = try? Data(contentsOf: url), let m = Self.meta(d) else { continue }
-            if best == nil || (m.coverage, m.updated) > (best!.1.coverage, best!.1.updated) { best = (d, m) }
+            cands.append((url, d, m))
         }
-        if let b = best { apply(b.0, b.1) } else { refreshStatus() }
+        cands.sort { ($0.meta.coverage, $0.meta.updated) > ($1.meta.coverage, $1.meta.updated) }
+        for c in cands {
+            if apply(c.data, c.meta) { return }
+            if c.url == cacheURL { try? FileManager.default.removeItem(at: cacheURL) }    // bad download: forget it
+        }
+        refreshStatus()
     }
 
-    private func apply(_ data: Data, _ m: (coverage: Int, updated: String)) {
-        guard let s = String(data: data, encoding: .utf8), let r = model.engine.setHolidayData(s), !(r.years ?? []).isEmpty else { return }
-        current = m
+    @discardableResult
+    private func apply(_ data: Data, _ m: (coverage: Int, updated: String)) -> Bool {
+        guard let s = String(data: data, encoding: .utf8), let r = model.engine.setHolidayData(s), !(r.years ?? []).isEmpty else {
+            // rejected: put back whatever was active before (or just the built-in data)
+            model.engine.setHolidayData(currentData.flatMap { String(data: $0, encoding: .utf8) } ?? "{\"years\":{}}")
+            return false
+        }
+        current = m; currentData = data
         refreshStatus()
         model.objectWillChange.send()
+        return true
     }
 
     func refreshStatus() {
@@ -368,9 +497,8 @@ final class HolidaySync {
                 guard let self else { return }
                 guard let data, (resp as? HTTPURLResponse)?.statusCode == 200, let m = Self.meta(data) else { return self.fetch(i + 1) }
                 AppModel.defaults.set(Date(), forKey: self.lastCheckKey)
-                if (m.coverage, m.updated) > self.current {
-                    try? data.write(to: self.cacheURL, options: .atomic)
-                    self.apply(data, m)
+                if (m.coverage, m.updated) > self.current, self.apply(data, m) {
+                    try? data.write(to: self.cacheURL, options: .atomic)      // cache only data the engine accepted
                 }
                 self.finish()
             }

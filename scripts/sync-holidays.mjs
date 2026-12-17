@@ -12,15 +12,18 @@ const MIRRORS = [
   y => `https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/${y}.json`,
 ];
 
+// null = every mirror says 404 (not published yet); throws if a mirror failed in any other way.
 async function fetchYear(y) {
+  let notFound = 0;
   for (const url of MIRRORS) {
     try {
       const r = await fetch(url(y), { signal: AbortSignal.timeout(20000) });
-      if (r.status === 404) return null;
+      if (r.status === 404) { notFound++; continue; }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await r.json();
     } catch (e) { console.warn(`  ${url(y)}: ${e.message}`); }
   }
+  if (notFound === MIRRORS.length) return null;
   throw new Error(`all mirrors failed for ${y}`);
 }
 
@@ -50,6 +53,13 @@ for (const [y, v] of Object.entries(byYear)) {
 }
 
 const prev = existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')) : {};
+
+// Never publish less than we already have (e.g. the upstream repo moved its files and everything 404s).
+const got = Object.keys(byYear).map(Number);
+if (!got.length) throw new Error('no holiday data fetched at all — refusing to publish an empty file');
+const lost = Object.keys(prev.years || {}).filter(y => +y >= from && !byYear[y]);
+if (lost.length) throw new Error(`years missing compared with the current file: ${lost.join(', ')}`);
+if (prev.coverage && Math.max(...got) < prev.coverage) throw new Error(`coverage would drop from ${prev.coverage} to ${Math.max(...got)}`);
 const sameYears = JSON.stringify(prev.years) === JSON.stringify(byYear);
 const out = {
   version: 1,

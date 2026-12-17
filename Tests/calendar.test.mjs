@@ -168,3 +168,26 @@ test('全范围 1901–2099 无异常', () => {
     assert.ok(day(y, m, 15).lunar.length >= 3);
   }
 });
+
+test('在线数据中无效的年份不会抹掉内置数据', () => {
+  const r = JSON.parse(S.setHolidayData(JSON.stringify({ years: { 2026: { days: [{ date: 20260101 }, null, { date: '2026-1-1' }] }, 2028: null } })));
+  assert.deepEqual(r.years, []);
+  assert.equal(cellsOf(2026, 10)[1].hol, 'off');           // 内置的国庆假期还在
+  assert.equal(JSON.parse(S.coverage()).coverage, 2027);
+  S.setHolidayData(JSON.stringify({ years: {} }));
+});
+
+test('节日列表：只有本身放假的节日标红', () => {
+  const ev = JSON.parse(S.yearEvents(2026));
+  const off = n => ev.fest.find(f => f.n === n)?.off;
+  assert.equal(off('劳动节'), true);
+  assert.equal(off('除夕'), true);
+  assert.equal(off('青年节'), false);   // 5/4 在劳动节假期里，但青年节本身不放假
+  assert.equal(off('父亲节'), false);   // 6/21 在端午假期里
+  assert.deepEqual(JSON.parse(S.yearEvents(0)).fest, []);   // 范围外的年份直接返回空
+});
+
+test('放假提示：早年无数据、未来未公布', () => {
+  assert.match(day(1995, 3, 1).hol[0][0], /暂无 1995 年的放假数据/);
+  assert.match(day(2099, 3, 1).hol[0][0], /2099 年放假安排尚未公布/);
+});

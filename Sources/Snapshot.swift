@@ -3,17 +3,16 @@ import SwiftUI
 
 /// Off-screen renderer used for self-tests and README screenshots.
 /// Never touches the user's data: notes and settings go to a throw-away directory / defaults suite.
-///   Suishi --snapshot out.png [--date 2027-02-05] [--range 2027-01-29] [--overlay settings|notes|picker]
-///          [--dark] [--weekno] [--no-huangli] [--demo-notes] [--width 360]
+///   Suishi --snapshot out.png [--date 2027-02-05] [--range 2027-01-29] [--overlay settings|notes|picker|years]
+///          [--dark] [--weekno] [--no-huangli] [--demo-notes] [--note 文字 [--color 1-5]] [--size 360x648] [--palette xuan]
 enum Snapshot {
     static func run(_ args: [String]) -> Never {
         func val(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
         let out = val("--snapshot")!
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("suishi-snapshot-\(UUID().uuidString)")
         AppModel.dataDirOverride = tmp
-        let suite = "app.suishi.snapshot.\(UUID().uuidString)"
+        let suite = tmp.appendingPathComponent("defaults").path     // plist lives in the temp folder, removed below
         AppModel.defaults = UserDefaults(suiteName: suite)!
-        defer { try? FileManager.default.removeItem(at: tmp); UserDefaults().removePersistentDomain(forName: suite) }
 
         HolidaySync.enabled = false
         NSApplication.shared.setActivationPolicy(.prohibited)
@@ -71,6 +70,8 @@ enum Snapshot {
         let png = rep.representation(using: .png, properties: [:])!
         try! png.write(to: URL(fileURLWithPath: out))
         print("wrote \(out)")
+        UserDefaults().removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: tmp)           // exit() skips defers — clean up explicitly
         exit(0)
     }
 }

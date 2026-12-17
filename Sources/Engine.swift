@@ -5,10 +5,18 @@ struct YMD: Hashable, Codable, Comparable {
     var y: Int, m: Int, d: Int
     var key: String { String(format: "%04d-%02d-%02d", y, m, d) }
     init(_ y: Int, _ m: Int, _ d: Int) { self.y = y; self.m = m; self.d = d }
+    /// Parses "2027-02-05" (also "2027-2-5"); nil unless it is a real date inside the supported 1901–2099 range.
     init?(key: String) {
-        let p = key.split(separator: "-").compactMap { Int($0) }
-        guard p.count == 3 else { return nil }
+        let parts = key.split(separator: "-", omittingEmptySubsequences: false)
+        let p = parts.compactMap { Int($0) }
+        guard parts.count == 3, p.count == 3 else { return nil }
         self.init(p[0], p[1], p[2])
+        guard isValid else { return nil }
+    }
+    static let range = 1901...2099
+    var isValid: Bool { Self.range.contains(y) && (1...12).contains(m) && d >= 1 && d <= Self.daysIn(y, m) }
+    static func daysIn(_ y: Int, _ m: Int) -> Int {
+        Calendar(identifier: .gregorian).range(of: .day, in: .month, for: YMD(y, m, 1).date)?.count ?? 31
     }
     static var today: YMD {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())

@@ -24,7 +24,7 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.12), value: model.overlay)
         .overlay(alignment: .bottomTrailing) { ResizeGrip(model: model) }
-        .frame(width: model.panelW, height: model.panelH)
+        .frame(width: model.shownW, height: model.shownH)
         .background(T.paper)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(T.line, lineWidth: 0.5))
@@ -98,7 +98,7 @@ struct ResizeGrip: View {
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { _ in
                 let m = NSEvent.mouseLocation
-                if start == nil { start = (m, CGSize(width: model.panelW, height: model.panelH)) }
+                if start == nil { start = (m, CGSize(width: model.shownW, height: model.shownH)) }
                 guard let s = start else { return }
                 model.resizePanel(to: CGSize(width: s.size.width + (m.x - s.mouse.x), height: s.size.height + (s.mouse.y - m.y)))
             }
@@ -320,7 +320,7 @@ struct DayCell: View {
         }
         .overlay(alignment: .bottom) {
             if let note {
-                Circle().fill(note.c > 0 ? T.marks[note.c] : T.mute).frame(width: 4.5, height: 4.5).padding(.bottom, 3)
+                Circle().fill(note.c > 0 ? T.marks[safe: note.c] ?? T.mute : T.mute).frame(width: 4.5, height: 4.5).padding(.bottom, 3)
             }
         }
         .frame(height: height)
@@ -578,6 +578,10 @@ struct PickerOverlay: View {
     @State private var showYears = false
     static var startWithYears = false   // snapshot only
     @State private var decade = 0
+    init(model: AppModel) {
+        _model = ObservedObject(wrappedValue: model)
+        _y = State(initialValue: model.viewY)       // never evaluate year 0 on first render
+    }
     let names = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"]
 
     var body: some View {
@@ -627,6 +631,7 @@ struct PickerOverlay: View {
                         }
                     }
                     section("二十四节气", trailing: nil, action: nil)
+                    let next = nextTerm()
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                         ForEach(ev.terms, id: \.self) { t in
                             let d = YMD(y, t.m, t.d)
@@ -636,7 +641,7 @@ struct PickerOverlay: View {
                                     Text("\(t.m)/\(t.d)").font(.system(size: 10)).monospacedDigit().foregroundStyle(T.mute)
                                 }
                                 .frame(maxWidth: .infinity).padding(.vertical, 5)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(isNext(d) ? T.greenSoft : .clear))
+                                .background(RoundedRectangle(cornerRadius: 8).fill(d == next ? T.greenSoft : .clear))
                                 .contentShape(Rectangle())
                             }.buttonStyle(.plain).hoverBG(8).help("\(y)年\(t.m)月\(t.d)日 \(t.w)")
                         }
@@ -708,7 +713,14 @@ struct PickerOverlay: View {
         .transition(.opacity)
     }
 
-    func isNext(_ d: YMD) -> Bool { d >= model.today && d.adding(days: -16) < model.today }
+    /// The upcoming solar term (today's, if today is one) — only that one is highlighted.
+    func nextTerm() -> YMD? {
+        let t = model.today
+        for yr in [t.y, t.y + 1] {
+            if let d = model.engine.yearEvents(yr)?.terms.map({ YMD(yr, $0.m, $0.d) }).first(where: { $0 >= t }) { return d }
+        }
+        return nil
+    }
 
     func eventChip(_ f: YearEvent, highlight: Bool) -> some View {
         let d = YMD(y, f.m, f.d)
@@ -772,7 +784,7 @@ struct NotesOverlay: View {
     @State private var q = ""
     var body: some View {
         let today = model.today.key
-        let items = model.visibleNotes.filter { q.isEmpty || $0.value.t.localizedCaseInsensitiveContains(q) }.sorted { $0.key < $1.key }
+        let items = model.visibleNotes.filter { YMD(key: $0.key) != nil && (q.isEmpty || $0.value.t.localizedCaseInsensitiveContains(q)) }.sorted { $0.key < $1.key }
         let up = items.filter { $0.key >= today }
         let past = items.filter { $0.key < today }.reversed()
         VStack(spacing: 10) {
@@ -796,18 +808,18 @@ struct NotesOverlay: View {
         Text(t).font(.system(size: 11)).foregroundStyle(T.mute).padding(.top, 4)
     }
     func row(_ k: String, _ n: Note) -> some View {
-        let d = YMD(key: k)!
+        let d = YMD(key: k) ?? model.today
         let meta = model.engine.noteMeta(d)
         return Button { model.overlay = .none; model.select(d) } label: {
             HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 2).fill(n.c > 0 ? T.marks[n.c] : T.line).frame(width: 3)
+                RoundedRectangle(cornerRadius: 2).fill(n.c > 0 ? T.marks[safe: n.c] ?? T.line : T.line).frame(width: 3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(d.m)月\(d.d)日").font(.system(size: 13, weight: .semibold)).monospacedDigit()
                     Text("\(String(d.y)) · \(meta?.rel ?? "")").font(.system(size: 10.5)).foregroundStyle(T.mute)
                     Text(meta?.lunar ?? "").font(.system(size: 10.5)).foregroundStyle(T.mute)
                 }
                 .frame(width: 84, alignment: .leading)
-                Text(n.t.isEmpty ? "（仅标记 · \(T.markNames[n.c])）" : n.t)
+                Text(n.t.isEmpty ? "（仅标记 · \(T.markNames[safe: n.c] ?? "")）" : n.t)
                     .font(.system(size: 12.5)).foregroundStyle(n.t.isEmpty ? T.mute : T.ink)
                     .lineLimit(4).frame(maxWidth: .infinity, alignment: .leading)
             }
