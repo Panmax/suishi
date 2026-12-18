@@ -88,6 +88,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.model.refreshDay() }
         NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in self?.model.refreshDay() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.model.refreshDay() }
+
+        // A menu-bar app has no window, so on first run open the panel under the icon; otherwise people
+        // launch it, see nothing happen and assume it is broken. (Delay: the status item needs a window first.)
+        if model.welcome { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.showPanel() } }
+    }
+
+    /// Opening the app again from Finder, Launchpad or Spotlight while it is running shows the panel.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showPanel()
+        return false
     }
 
     func applicationWillTerminate(_ n: Notification) { model.flushOnQuit() }
@@ -160,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func togglePanel() {
         dlog("toggle visible=\(panel.isVisible)")
+        model.dismissWelcome()          // they found the icon / shortcut: the first-run tip is done
         if panel.isVisible { hidePanel() }
         else if Date().timeIntervalSince(lastHide) > 0.25 { showPanel() }   // click on icon that just closed it
     }

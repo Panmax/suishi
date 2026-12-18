@@ -20,6 +20,7 @@ enum Snapshot {
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
 
         let model = AppModel()
+        model.welcome = false          // screenshots show the normal footer
         model.theme = dark ? "dark" : "light"
         if args.contains("--weekno") { model.weekNo = true }
         if let p = val("--palette") { model.paletteID = p }

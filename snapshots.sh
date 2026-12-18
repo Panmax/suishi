@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 B="build/岁时.app/Contents/MacOS/Suishi"
+[ -x "$B" ] || ./build.sh          # install.sh moves the bundle out of build/
 OUT=${1:-docs/screenshots}; mkdir -p "$OUT"
 T=$(date +%Y-%m-%d)
 $B --snapshot "$OUT/light.png" --demo-notes

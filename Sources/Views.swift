@@ -524,14 +524,29 @@ struct RangeView: View {
 struct FooterBar: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        HStack {
-            TextButton(title: "全部记录") { model.overlay = .notes }
-            Spacer()
-            Text("⇧ 点击另一天，计算间隔").font(.system(size: 10.5)).foregroundStyle(T.mute.opacity(0.85))
-            Spacer()
-            TextButton(title: "设置") { model.overlay = .settings }
+        Group {
+            if model.welcome {
+                HStack(spacing: 6) {
+                    Image(systemName: "menubar.arrow.up.rectangle").font(.system(size: 11.5)).foregroundStyle(T.red)
+                    Text(welcomeText).font(.system(size: 10.5)).foregroundStyle(T.ink2).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 4)
+                    TextButton(title: "知道了", color: T.red) { model.dismissWelcome() }
+                }
+            } else {
+                HStack {
+                    TextButton(title: "全部记录") { model.overlay = .notes }
+                    Spacer()
+                    Text("⇧ 点击另一天，计算间隔").font(.system(size: 10.5)).foregroundStyle(T.mute.opacity(0.85))
+                    Spacer()
+                    TextButton(title: "设置") { model.overlay = .settings }
+                }
+            }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+    var welcomeText: String {
+        let item = model.menuStyle == .icon || model.menuStyle == .iconLunar ? "日历图标" : "日期"
+        return "岁时在菜单栏：点上方的\(item)" + (model.hotkey ? "或按 ⌃⌥C 打开" : "即可打开")
     }
 }
 

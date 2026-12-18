@@ -52,6 +52,8 @@ final class AppModel: ObservableObject {
     @Published var xiaonian: String { didSet { save("xiaonian", xiaonian); syncEngine() } }
     @Published var menuStyle: MenuBarStyle { didSet { save("menuStyle", menuStyle.rawValue); onMenuChange?() } }
     @Published var hotkey: Bool { didSet { save("hotkey", hotkey); onHotkeyChange?() } }
+    /// First run: the panel opens by itself once and the footer says where the app lives.
+    @Published var welcome: Bool
     @Published var icloud: Bool = false
     @Published var panelW: CGFloat = PANEL_W
     @Published var panelH: CGFloat = PANEL_H
@@ -100,6 +102,7 @@ final class AppModel: ObservableObject {
         xiaonian = ud.string(forKey: "xiaonian") ?? "north"
         menuStyle = MenuBarStyle(rawValue: ud.string(forKey: "menuStyle") ?? "") ?? .iconLunar
         hotkey = ud.object(forKey: "hotkey") as? Bool ?? true
+        welcome = !ud.bool(forKey: "welcomed")
         loadNotes()
         icloud = ud.bool(forKey: "icloud") && Self.cloudAvailable
         if let w = ud.object(forKey: "panelW") as? Double, let h = ud.object(forKey: "panelH") as? Double {
@@ -143,6 +146,7 @@ final class AppModel: ObservableObject {
         if w != panelW { panelW = w }
         if h != panelH { panelH = h }
     }
+    func dismissWelcome() { guard welcome else { return }; welcome = false; ud.set(true, forKey: "welcomed") }
     func savePanelSize() { ud.set(Double(panelW), forKey: "panelW"); ud.set(Double(panelH), forKey: "panelH") }
     func move(days n: Int) { select(selected.adding(days: n)) }
     func jump(to d: YMD) { overlay = .none; select(d) }
