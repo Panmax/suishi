@@ -4,7 +4,7 @@ import SwiftUI
 /// Off-screen renderer used for self-tests and README screenshots.
 /// Never touches the user's data: notes and settings go to a throw-away directory / defaults suite.
 ///   Suishi --snapshot out.png [--date 2027-02-05] [--range 2027-01-29] [--overlay settings|notes|picker|years] [--update-preview 1.3.1|none]
-///          [--dark] [--weekno] [--no-huangli] [--demo-notes] [--note 文字 [--color 1-5]] [--size 360x648] [--palette xuan]
+///          [--dark] [--weekno] [--no-huangli] [--demo-notes] [--note 文字 [--color 1-5]] [--size 360x720] [--palette xuan]
 enum Snapshot {
     static func run(_ args: [String]) -> Never {
         func val(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
