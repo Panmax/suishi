@@ -109,9 +109,14 @@ final class AppModel: ObservableObject {
         loadNotes()
         icloud = ud.bool(forKey: "icloud") && Self.cloudAvailable
         if var w = ud.object(forKey: "panelW") as? Double, var h = ud.object(forKey: "panelH") as? Double {
-            if let n = PANEL_OLD_PRESETS.first(where: { $0.old == CGSize(width: w, height: h) })?.new { w = n.width; h = n.height }
+            // once only: dragging to exactly an old preset size later must stick
+            if !ud.bool(forKey: "panelPresetsMigrated"), let n = PANEL_OLD_PRESETS.first(where: { $0.old == CGSize(width: w, height: h) })?.new {
+                w = n.width; h = n.height
+                ud.set(w, forKey: "panelW"); ud.set(h, forKey: "panelH")
+            }
             panelW = min(PANEL_MAX.width, max(PANEL_MIN.width, w)); panelH = min(PANEL_MAX.height, max(PANEL_MIN.height, h))
         }
+        ud.set(true, forKey: "panelPresetsMigrated")
         if icloud { cloudSync() }
         holidaySync.loadLocal()
         syncEngine()

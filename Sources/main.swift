@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var bag = Set<AnyCancellable>()
     var lastHide = Date.distantPast
     var hiding = false            // fading out; ordered out when the fade completes
+    var hideGen = 0               // which fade a completion handler belongs to
     var outsideMonitor: Any?
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -179,11 +180,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showPanel() {
-        if hiding {                     // reopened mid-fade: take it back
-            hiding = false
-            NSAnimationContext.runAnimationGroup { $0.duration = 0; panel.animator().alphaValue = 1 }
-            panel.ignoresMouseEvents = false
-        }
+        // reopened mid-fade: take it back. Always restore, so a stray fade can never leave the panel transparent.
+        hiding = false
+        NSAnimationContext.runAnimationGroup { $0.duration = 0; panel.animator().alphaValue = 1 }
+        panel.alphaValue = 1
+        panel.ignoresMouseEvents = false
         model.refreshDay()
         model.cloudSync()
         if !panel.isVisible { model.shownAt = Date() }
@@ -223,6 +224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard panel.isVisible, !hiding else { return }
         dlog("hide \(Thread.callStackSymbols.prefix(4).joined(separator: " | "))")
         hiding = true
+        hideGen += 1
+        let gen = hideGen
         lastHide = Date()
         model.writeNotes()
         if let m = outsideMonitor { NSEvent.removeMonitor(m); outsideMonitor = nil }
@@ -233,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
-            guard let self, self.hiding else { return }    // reopened during the fade
+            guard let self, self.hiding, self.hideGen == gen else { return }    // reopened (or hidden again) meanwhile
             self.hiding = false
             self.panel.orderOut(nil)
             self.panel.alphaValue = 1

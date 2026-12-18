@@ -355,8 +355,9 @@ struct DayCell: View {
 
 struct DetailCard: View {
     @ObservedObject var model: AppModel
-    /// How far the content reaches below the visible part of the card (≤ 0: everything is visible).
-    @State private var below: CGFloat = 0
+    /// Content continues below the visible part of the card. A Bool, so scrolling only re-renders the card
+    /// when it crosses the threshold (the day data comes from an uncached JS call).
+    @State private var more = false
     var body: some View {
         GeometryReader { outer in
             ScrollViewReader { proxy in
@@ -368,12 +369,13 @@ struct DetailCard: View {
                     .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(GeometryReader { g in
-                        Color.clear.preference(key: ContentBottomKey.self, value: g.frame(in: .named("detail")).maxY)
+                        // compared against the card height here, so resizing the panel re-evaluates it too
+                        Color.clear.preference(key: MoreBelowKey.self, value: g.frame(in: .named("detail")).maxY - outer.size.height > 1)
                     })
                 }
                 .coordinateSpace(name: "detail")
                 .id("\(model.selected.key)|\(model.rangeEnd?.key ?? "")")
-                .onPreferenceChange(ContentBottomKey.self) { below = $0 - outer.size.height }
+                .onPreferenceChange(MoreBelowKey.self) { more = $0 }
                 .onReceive(model.$focusTick.dropFirst()) { _ in
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(NoteEditor.anchorID, anchor: .bottom) }
                 }
@@ -382,10 +384,10 @@ struct DetailCard: View {
                     Color.black
                     ZStack {
                         LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
-                        Color.black.opacity(below > 1 ? 0 : 1)
+                        Color.black.opacity(more ? 0 : 1)
                     }
                     .frame(height: 26)
-                    .animation(.easeOut(duration: 0.15), value: below > 1)
+                    .animation(.easeOut(duration: 0.15), value: more)
                 })
             }
         }
@@ -395,9 +397,9 @@ struct DetailCard: View {
     }
 }
 
-struct ContentBottomKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+struct MoreBelowKey: PreferenceKey {
+    static var defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 struct DayView: View {
