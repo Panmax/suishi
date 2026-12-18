@@ -63,6 +63,9 @@ final class AppModel: ObservableObject {
     var shownH: CGFloat { min(panelH, screenLimit.height) }
     var cellHeight: CGFloat { min(64, max(44, 46 * shownW / PANEL_W)) }
     @Published var syncStatus = ""
+    /// Set when the panel is shown; month changes in the first moment (the jump back to today) are not animated.
+    var shownAt = Date.distantPast
+    var panelSettled: Bool { Date().timeIntervalSince(shownAt) > 0.3 }
     @Published var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
 
     var onMenuChange: (() -> Void)?
@@ -105,7 +108,8 @@ final class AppModel: ObservableObject {
         welcome = !ud.bool(forKey: "welcomed")
         loadNotes()
         icloud = ud.bool(forKey: "icloud") && Self.cloudAvailable
-        if let w = ud.object(forKey: "panelW") as? Double, let h = ud.object(forKey: "panelH") as? Double {
+        if var w = ud.object(forKey: "panelW") as? Double, var h = ud.object(forKey: "panelH") as? Double {
+            if let n = PANEL_OLD_PRESETS.first(where: { $0.old == CGSize(width: w, height: h) })?.new { w = n.width; h = n.height }
             panelW = min(PANEL_MAX.width, max(PANEL_MIN.width, w)); panelH = min(PANEL_MAX.height, max(PANEL_MIN.height, h))
         }
         if icloud { cloudSync() }

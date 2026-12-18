@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var keepOpen = false          // true while a save/open dialog is up
     var bag = Set<AnyCancellable>()
     var lastHide = Date.distantPast
+    var hiding = false            // fading out; ordered out when the fade completes
     var outsideMonitor: Any?
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -173,13 +174,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func togglePanel() {
         dlog("toggle visible=\(panel.isVisible)")
         model.dismissWelcome()          // they found the icon / shortcut: the first-run tip is done
-        if panel.isVisible { hidePanel() }
+        if panel.isVisible && !hiding { hidePanel() }
         else if Date().timeIntervalSince(lastHide) > 0.25 { showPanel() }   // click on icon that just closed it
     }
 
     func showPanel() {
+        if hiding {                     // reopened mid-fade: take it back
+            hiding = false
+            NSAnimationContext.runAnimationGroup { $0.duration = 0; panel.animator().alphaValue = 1 }
+            panel.ignoresMouseEvents = false
+        }
         model.refreshDay()
         model.cloudSync()
+        if !panel.isVisible { model.shownAt = Date() }
         if !panel.isVisible && model.rangeEnd == nil && model.overlay == .none {
             // reopening jumps back to today, like the system clock calendar
             if model.selected != model.today || model.viewY != model.today.y || model.viewM != model.today.m { model.goToday() }
@@ -213,14 +220,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var focusTickSeen = 0
 
     func hidePanel() {
-        guard panel.isVisible else { return }
+        guard panel.isVisible, !hiding else { return }
         dlog("hide \(Thread.callStackSymbols.prefix(4).joined(separator: " | "))")
-        panel.orderOut(nil)
+        hiding = true
         lastHide = Date()
         model.writeNotes()
         if let m = outsideMonitor { NSEvent.removeMonitor(m); outsideMonitor = nil }
-        // a downloaded update waits for the panel to close; give a quick re-open a moment first
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Updates.shared.installIfIdle() }
+        // short fade like the system's menu-bar popovers; clicks fall through to what is underneath
+        panel.ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.12
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            guard let self, self.hiding else { return }    // reopened during the fade
+            self.hiding = false
+            self.panel.orderOut(nil)
+            self.panel.alphaValue = 1
+            self.panel.ignoresMouseEvents = false
+            // a downloaded update waits for the panel to close; give a quick re-open a moment first
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Updates.shared.installIfIdle() }
+        })
     }
 
     func positionPanel() {

@@ -2,10 +2,13 @@ import SwiftUI
 import AppKit
 
 let PANEL_W: CGFloat = 360          // default size
-let PANEL_H: CGFloat = 648
+let PANEL_H: CGFloat = 720
 let PANEL_MIN = CGSize(width: 330, height: 560)
 let PANEL_MAX = CGSize(width: 640, height: 1000)
-let PANEL_PRESETS: [(String, CGSize)] = [("紧凑", CGSize(width: 330, height: 600)), ("标准", CGSize(width: 360, height: 648)), ("宽大", CGSize(width: 440, height: 800))]
+let PANEL_PRESETS: [(String, CGSize)] = [("紧凑", CGSize(width: 330, height: 640)), ("标准", CGSize(width: 360, height: 720)), ("宽大", CGSize(width: 440, height: 800))]
+/// Preset sizes before 1.3.1 were too short for the note box; someone who picked one gets the new one.
+let PANEL_OLD_PRESETS: [(old: CGSize, new: CGSize)] = [(CGSize(width: 330, height: 600), CGSize(width: 330, height: 640)),
+                                                       (CGSize(width: 360, height: 648), CGSize(width: 360, height: 720))]
 
 // MARK: - Root
 
@@ -198,6 +201,9 @@ func segText(_ segs: [[String]]) -> Text {
 
 struct CalendarSection: View {
     @ObservedObject var model: AppModel
+    @State private var shift: CGFloat = 0
+    @State private var fade: Double = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let md = model.engine.month(model.viewY, model.viewM)
         VStack(spacing: 0) {
@@ -210,6 +216,7 @@ struct CalendarSection: View {
                         }
                         Text(md?.gz ?? "").font(.system(size: 11.5)).foregroundStyle(T.ink2).tracking(0.4)
                     }
+                    .offset(x: shift * 0.4).opacity(fade)
                     .padding(.horizontal, 4).padding(.vertical, 2).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).hoverBG().help("选择年月")
@@ -239,8 +246,18 @@ struct CalendarSection: View {
             .padding(.bottom, 6)
 
             if let md {
-                MonthGrid(model: model, cells: md.cells)
+                MonthGrid(model: model, cells: md.cells).offset(x: shift).opacity(fade)
             }
+        }
+        .onChange(of: model.viewY * 12 + model.viewM) { old, new in flip(forward: new > old) }
+    }
+
+    func flip(forward: Bool) {
+        guard model.panelSettled else { return }      // reopening resets to today: no motion while the panel appears
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { shift = reduceMotion ? 0 : (forward ? 14 : -14); fade = 0.3 }
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.2)) { shift = 0; fade = 1 }
         }
     }
 }
@@ -311,6 +328,9 @@ struct DayCell: View {
                     .foregroundStyle(subColor).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // number + lunar line are ~34pt tall; below ~51pt of cell height a centred stack would touch the
+            // note dot, so lift it just enough (whether or not this day has a note, to keep rows aligned)
+            .offset(y: -max(0, (51 - height) / 2))
 
             if off || work {
                 Text(off ? "休" : "班").font(.system(size: 8, weight: .semibold))
@@ -319,7 +339,7 @@ struct DayCell: View {
         }
         .overlay(alignment: .bottom) {
             if let note {
-                Circle().fill(note.c > 0 ? T.marks[safe: note.c] ?? T.mute : T.mute).frame(width: 4.5, height: 4.5).padding(.bottom, 3)
+                Circle().fill(note.c > 0 ? T.marks[safe: note.c] ?? T.mute : T.mute).frame(width: 4.5, height: 4.5).padding(.bottom, 2.5)
             }
         }
         .frame(height: height)
@@ -335,20 +355,49 @@ struct DayCell: View {
 
 struct DetailCard: View {
     @ObservedObject var model: AppModel
+    /// How far the content reaches below the visible part of the card (≤ 0: everything is visible).
+    @State private var below: CGFloat = 0
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            Group {
-                if let end = model.rangeEnd { RangeView(model: model, end: end) }
-                else { DayView(model: model, day: model.selected) }
+        GeometryReader { outer in
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    Group {
+                        if let end = model.rangeEnd { RangeView(model: model, end: end) }
+                        else { DayView(model: model, day: model.selected) }
+                    }
+                    .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: ContentBottomKey.self, value: g.frame(in: .named("detail")).maxY)
+                    })
+                }
+                .coordinateSpace(name: "detail")
+                .id("\(model.selected.key)|\(model.rangeEnd?.key ?? "")")
+                .onPreferenceChange(ContentBottomKey.self) { below = $0 - outer.size.height }
+                .onReceive(model.$focusTick.dropFirst()) { _ in
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(NoteEditor.anchorID, anchor: .bottom) }
+                }
+                // the scroll view has no visible scroller: a soft bottom edge says "there is more below"
+                .mask(VStack(spacing: 0) {
+                    Color.black
+                    ZStack {
+                        LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                        Color.black.opacity(below > 1 ? 0 : 1)
+                    }
+                    .frame(height: 26)
+                    .animation(.easeOut(duration: 0.15), value: below > 1)
+                })
             }
-            .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .id("\(model.selected.key)|\(model.rangeEnd?.key ?? "")")
         .frame(maxHeight: .infinity)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(T.card).shadow(color: .black.opacity(0.07), radius: 12, y: 6))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(T.line, lineWidth: 0.5))
     }
+}
+
+struct ContentBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 struct DayView: View {
@@ -394,7 +443,7 @@ struct DayView: View {
                     MarkPicker(model: model, day: day)
                 }
                 .padding(.bottom, 8)
-                NoteEditor(model: model, day: day)
+                NoteEditor(model: model, day: day).id(NoteEditor.anchorID)
 
                 if model.huangli {
                     DashedLine().padding(.top, 12).padding(.bottom, 10)
@@ -465,6 +514,7 @@ struct MarkPicker: View {
 }
 
 struct NoteEditor: View {
+    static let anchorID = "note-editor"
     @ObservedObject var model: AppModel
     let day: YMD
     @State private var text = ""

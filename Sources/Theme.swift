@@ -45,7 +45,8 @@ enum T {
     private static func isDark(_ ap: NSAppearance) -> Bool { ap.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
     private static func pick(_ k: KeyPath<Palette.Set, UInt32>, _ alpha: CGFloat = 1, system: NSColor? = nil) -> Color {
         let p = palette
-        if p.system, let system { return Color(nsColor: system.withAlphaComponent(alpha)) }
+        // alpha 1 keeps the system colour as is: secondary / tertiary label colours carry their own transparency
+        if p.system, let system { return Color(nsColor: alpha == 1 ? system : system.withAlphaComponent(alpha)) }
         return Color(nsColor: NSColor(name: nil) { ap in NSColor(hex: (isDark(ap) ? p.dark : p.light)[keyPath: k], alpha: alpha) })
     }
     static func dyn(_ l: UInt32, _ d: UInt32, _ la: CGFloat = 1, _ da: CGFloat = 1) -> Color {
