@@ -65,7 +65,6 @@ final class AppModel: ObservableObject {
 
     var onMenuChange: (() -> Void)?
     var onHotkeyChange: (() -> Void)?
-    var hoverGrid = false
 
     static var defaults: UserDefaults = .standard
     private var ud: UserDefaults { Self.defaults }

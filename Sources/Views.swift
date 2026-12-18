@@ -275,7 +275,6 @@ struct MonthGrid: View {
                 }
             }
         }
-        .onHover { model.hoverGrid = $0 }
     }
 }
 
@@ -913,7 +912,7 @@ struct SettingsOverlay: View {
                 \(model.icloud ? "记录同步于 iCloud 云盘 / 岁时" : "记录保存在本机")（\(model.visibleNotes.count) 条）
                 ← → 切换月份　⇧← → 切换年份　↑ ↓ 前后一周
                 ⌥← → 前后一天　T 回到今天　⏎ 写记录　esc 收起
-                ⇧+点击 计算间隔　触控板上下滑动翻月
+                ⇧+点击 计算间隔
                 农历 / 节气 / 黄历：lunar-javascript (MIT)　假期数据：国务院通知 via holiday-cn
                 """)
                 .font(.system(size: 10.5)).foregroundStyle(T.mute).lineSpacing(4).fixedSize(horizontal: false, vertical: true)

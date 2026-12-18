@@ -29,7 +29,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var keepOpen = false          // true while a save/open dialog is up
     var bag = Set<AnyCancellable>()
     var lastHide = Date.distantPast
-    var wheelLock = Date.distantPast
     var outsideMonitor: Any?
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -124,11 +123,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             path.addClip()
             NSRect(x: 0, y: 11.2, width: 17, height: 5).fill()
             NSGraphicsContext.restoreGraphicsState()
-            let s = "\(day)" as NSString
+            // Center the digits' ink, not their text box: the line box carries descender space and
+            // side bearings ("1" is narrow inside a tabular advance), which pushed numbers low and sideways.
             let font = NSFont.monospacedDigitSystemFont(ofSize: 8.8, weight: .semibold)
-            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
-            let sz = s.size(withAttributes: attrs)
-            s.draw(at: NSPoint(x: body.midX - sz.width / 2, y: 1.6 + (9.6 - sz.height) / 2), withAttributes: attrs)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: "\(day)", attributes: [.font: font, .foregroundColor: NSColor.black]))
+            let ink = CTLineGetImageBounds(line, nil)
+            let inner = NSRect(x: body.minX + 0.6, y: body.minY + 0.6, width: body.width - 1.2, height: 11.2 - body.minY - 0.6)
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return true }
+            ctx.textPosition = CGPoint(x: inner.midX - ink.midX, y: inner.midY - ink.midY)
+            CTLineDraw(line, ctx)
             return true
         }
         img.isTemplate = true
@@ -201,7 +204,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dlog("hide \(Thread.callStackSymbols.prefix(4).joined(separator: " | "))")
         panel.orderOut(nil)
         lastHide = Date()
-        model.hoverGrid = false          // the grid's hover-exit may never arrive once the panel is gone
         model.writeNotes()
         if let m = outsideMonitor { NSEvent.removeMonitor(m); outsideMonitor = nil }
     }
@@ -230,21 +232,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !keepOpen { hidePanel() }
     }
 
-    // MARK: keyboard & wheel
+    // MARK: keyboard
 
     func installKeyMonitor() {
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] e in
             guard let self, self.panel.isVisible, e.window === self.panel || e.window == nil else { return e }
             return self.handleKey(e) ? nil : e
-        }
-        NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { [weak self] e in
-            guard let self, self.panel.isVisible, e.window === self.panel, self.model.hoverGrid, self.model.overlay == .none else { return e }
-            let dy = e.scrollingDeltaY
-            if !e.momentumPhase.isEmpty { return nil }
-            if abs(dy) < (e.hasPreciseScrollingDeltas ? 6 : 0.5) || Date() < self.wheelLock { return nil }
-            self.wheelLock = Date().addingTimeInterval(e.hasPreciseScrollingDeltas ? 0.45 : 0.15)
-            self.model.go(months: dy > 0 ? -1 : 1)
-            return nil
         }
     }
 

@@ -19,7 +19,7 @@ node --test Tests/*.test.mjs  # 农历 / 节气 / 假期测试
 
 | 路径 | 说明 |
 | --- | --- |
-| `Sources/main.swift` | 菜单栏图标、弹出面板、全局快捷键、键盘与滚轮 |
+| `Sources/main.swift` | 菜单栏图标、弹出面板、全局快捷键、键盘 |
 | `Sources/Views.swift` | SwiftUI 界面 |
 | `Sources/Model.swift` | 状态、设置、记录存储与 iCloud 云盘同步、节假日在线同步 |
 | `Sources/Engine.swift` | 通过 JavaScriptCore 调用日历逻辑 |
