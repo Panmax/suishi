@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Off-screen renderer used for self-tests and README screenshots.
 /// Never touches the user's data: notes and settings go to a throw-away directory / defaults suite.
-///   Suishi --snapshot out.png [--date 2027-02-05] [--range 2027-01-29] [--overlay settings|notes|picker|years]
+///   Suishi --snapshot out.png [--date 2027-02-05] [--range 2027-01-29] [--overlay settings|notes|picker|years] [--update-preview 1.3.1|none]
 ///          [--dark] [--weekno] [--no-huangli] [--demo-notes] [--note 文字 [--color 1-5]] [--size 360x648] [--palette xuan]
 enum Snapshot {
     static func run(_ args: [String]) -> Never {
@@ -37,6 +37,7 @@ enum Snapshot {
         if let d = val("--date").flatMap(YMD.init(key:)) { model.select(d) }
         if let r = val("--range").flatMap(YMD.init(key:)) { model.select(r, shift: true) }
         if let o = val("--note") { model.setNote(model.selected, text: o, color: Int(val("--color") ?? "1") ?? 1) }
+        if let v = val("--update-preview") { Updates.shared.preview = true; Updates.shared.available = v.isEmpty || v == "none" ? nil : v }
         switch val("--overlay") {
         case "settings": model.overlay = .settings
         case "notes": model.overlay = .notes

@@ -476,6 +476,7 @@ struct NoteEditor: View {
             TextEditor(text: $text)
                 .font(.system(size: 13))
                 .scrollContentBackground(.hidden)
+                .background(OverlayScrollers())
                 .padding(.horizontal, 6).padding(.vertical, 7)
                 .focused($focused)
             if text.isEmpty {
@@ -521,8 +522,53 @@ struct RangeView: View {
     func big(_ n: Int) -> Text { Text("\(n)").font(T.serif(22, .bold)).foregroundColor(T.red) }
 }
 
+/// TextEditor's scroll view follows the system "Show scroll bars" setting. With a mouse attached that means a
+/// legacy scroller whose opaque white track sits inside the note box; use the thin overlay scroller instead,
+/// which only appears while scrolling.
+struct OverlayScrollers: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Probe() }
+    func updateNSView(_ v: NSView, context: Context) {}
+
+    final class Probe: NSView {
+        private var observer: Any?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+            if observer == nil {
+                // AppKit resets the style when the preference or the attached mouse changes
+                observer = NotificationCenter.default.addObserver(forName: NSScroller.preferredScrollerStyleDidChangeNotification,
+                                                                  object: nil, queue: .main) { [weak self] _ in
+                    DispatchQueue.main.async { self?.apply() }
+                }
+            }
+        }
+        deinit { if let o = observer { NotificationCenter.default.removeObserver(o) } }
+
+        /// The editor's NSScrollView is a sibling of this background view: search upwards a few levels.
+        private func apply() {
+            var v = superview
+            for _ in 0..<4 {
+                guard let s = v else { return }
+                if let sv = Self.textScrollView(in: s) {
+                    sv.scrollerStyle = .overlay
+                    sv.autohidesScrollers = true
+                    return
+                }
+                v = s.superview
+            }
+        }
+        private static func textScrollView(in v: NSView) -> NSScrollView? {
+            if let s = v as? NSScrollView, s.documentView is NSTextView { return s }
+            for c in v.subviews { if let f = textScrollView(in: c) { return f } }
+            return nil
+        }
+    }
+}
+
 struct FooterBar: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var updates = Updates.shared
     var body: some View {
         Group {
             if model.welcome {
@@ -536,7 +582,11 @@ struct FooterBar: View {
                 HStack {
                     TextButton(title: "全部记录") { model.overlay = .notes }
                     Spacer()
-                    Text("⇧ 点击另一天，计算间隔").font(.system(size: 10.5)).foregroundStyle(T.mute.opacity(0.85))
+                    if let v = updates.available {
+                        TextButton(title: "新版本 \(v) 可更新", color: T.red, size: 11) { updates.checkNow() }
+                    } else {
+                        Text("⇧ 点击另一天，计算间隔").font(.system(size: 10.5)).foregroundStyle(T.mute.opacity(0.85))
+                    }
                     Spacer()
                     TextButton(title: "设置") { model.overlay = .settings }
                 }
@@ -847,6 +897,7 @@ struct NotesOverlay: View {
 
 struct SettingsOverlay: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var updates = Updates.shared
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
@@ -918,6 +969,25 @@ struct SettingsOverlay: View {
                         else { TextButton(title: "立即检查", color: T.red, size: 12) { model.holidaySync.check(force: true) } }
                     }.padding(.vertical, 9)
                 }
+                if updates.started {
+                    group {
+                        toggle("自动检查更新", "每天检查一次 GitHub 上的新版本", Binding(get: { updates.autoCheck }, set: { updates.autoCheck = $0 }))
+                        sep
+                        toggle("自动安装更新", "后台下载，面板收起时安装并重启岁时，记录不受影响",
+                               Binding(get: { updates.autoInstall }, set: { updates.autoInstall = $0 }))
+                            .disabled(!updates.autoCheck).opacity(updates.autoCheck ? 1 : 0.5)
+                        sep
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("当前版本 \(appVersion)").font(.system(size: 13))
+                                Text(updateStatus).font(.system(size: 10.5)).foregroundStyle(updates.available == nil ? T.mute : T.red)
+                            }
+                            Spacer()
+                            TextButton(title: "检查更新", color: T.red, size: 12) { updates.checkNow() }
+                                .disabled(!updates.canCheck)
+                        }.padding(.vertical, 9)
+                    }
+                }
                 HStack(spacing: 8) {
                     wide("导出记录") { AppDelegate.shared?.exportNotes() }
                     wide("导入记录") { AppDelegate.shared?.importNotes() }
@@ -940,6 +1010,14 @@ struct SettingsOverlay: View {
         }
     }
     var sep: some View { Rectangle().fill(T.line).frame(height: 0.5) }
+    var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
+    var updateStatus: String {
+        if let v = updates.available { return "新版本 \(v) 可更新" }
+        guard let d = updates.lastCheck else { return "尚未检查" }
+        let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = Calendar.current.isDateInToday(d) ? "今天 HH:mm" : "M月d日 HH:mm"
+        return "已是最新 · 上次检查 \(f.string(from: d))"
+    }
     func group<C: View>(@ViewBuilder _ c: () -> C) -> some View {
         VStack(spacing: 0) { c() }
             .padding(.horizontal, 14)

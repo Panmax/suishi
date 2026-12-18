@@ -6,13 +6,17 @@ APP="build/岁时.app"
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 SDK="$(xcrun --show-sdk-path)"
 ARCHS=${ARCHS:-$(uname -m)}          # ARCHS="arm64 x86_64" → universal binary
+SPARKLE="$(./scripts/fetch-sparkle.sh)"   # pinned Sparkle (app updates), cached outside build/
 BINS=()
 for a in $ARCHS; do
-  swiftc -O -swift-version 5 -target "$a-apple-macos14.0" -sdk "$SDK" Sources/*.swift -o "build/Suishi-$a"
+  swiftc -O -swift-version 5 -target "$a-apple-macos14.0" -sdk "$SDK" -F "$SPARKLE" -framework Sparkle \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks Sources/*.swift -o "build/Suishi-$a"
   BINS+=("build/Suishi-$a")
 done
 lipo -create "${BINS[@]}" -output "$APP/Contents/MacOS/Suishi"
 cp Info.plist "$APP/Contents/"
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$SPARKLE/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 if [ -n "${VERSION:-}" ]; then
   plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
   plutil -replace CFBundleVersion -string "${BUILD_NUMBER:-1}" "$APP/Contents/Info.plist"

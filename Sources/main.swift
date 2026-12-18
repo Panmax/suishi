@@ -66,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         installKeyMonitor()
         registerHotkey()
+        Updates.shared.isPanelVisible = { [weak self] in self?.panel.isVisible ?? false }
+        Updates.shared.start()
         // live resize: keep the top-left corner where it is while dragging
         model.$panelW.combineLatest(model.$panelH).dropFirst().removeDuplicates { $0 == $1 }.sink { [weak self] w, h in
             guard let self, self.panel.isVisible else { return }
@@ -217,6 +219,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         lastHide = Date()
         model.writeNotes()
         if let m = outsideMonitor { NSEvent.removeMonitor(m); outsideMonitor = nil }
+        // a downloaded update waits for the panel to close; give a quick re-open a moment first
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Updates.shared.installIfIdle() }
     }
 
     func positionPanel() {

@@ -22,12 +22,21 @@ node --test Tests/*.test.mjs  # 农历 / 节气 / 假期测试
 | `Sources/main.swift` | 菜单栏图标、弹出面板、全局快捷键、键盘 |
 | `Sources/Views.swift` | SwiftUI 界面 |
 | `Sources/Model.swift` | 状态、设置、记录存储与 iCloud 云盘同步、节假日在线同步 |
+| `Sources/Updater.swift` | 自动更新（[Sparkle](https://sparkle-project.org) 2，由 `build.sh` 下载固定版本并校验） |
 | `Sources/Engine.swift` | 通过 JavaScriptCore 调用日历逻辑 |
 | `Sources/Snapshot.swift` | 离屏截图（自测 / 文档） |
 | `Sources/SyncSelfTest.swift` | iCloud 合并自测：`Suishi --selftest-sync` |
 | `Resources/shim.js` | 岁时自己的日历规则：节日优先级、假期倒计时、工作日计算… |
 | `Resources/lunar.min.js` | [lunar-javascript](https://github.com/6tail/lunar-javascript)（MIT） |
 | `data/holidays.json` | 在线下发的法定节假日数据，由 Action 每日同步 |
+
+## 发布
+
+1. 在 `CHANGELOG.md` 写好 `## x.y.z — 日期` 一节，同步修改 `Info.plist` 的版本号
+2. 推送 `vx.y.z` 标签。Release 工作流会构建 universal 版本，打出 DMG / zip，用 Sparkle 私钥给 zip 和 `appcast.xml` 签名，并一起上传到 Release
+3. App 从 `releases/latest/download/appcast.xml` 读取更新，所以新 Release 发布后，已安装的岁时就会收到
+
+签名私钥在仓库 Secret `SPARKLE_ED_PRIVATE_KEY`（维护者钥匙串里也有一份，账户名 `suishi`），公钥写在 `Info.plist` 的 `SUPublicEDKey`。私钥一旦丢失，已安装的版本就无法再自动更新，请妥善备份。
 
 ## 约定
 
