@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- README hero / social card. Rendered by scripts/make-marketing.sh (headless Chrome, 1200×680 @2x).
+     Query: ?d=18&lunar=初十&clock=12月18日 周五 18:30 -->
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+body{margin:0;width:1200px;height:680px;overflow:hidden;position:relative;color:#22201C;
+ font-family:"PingFang SC",-apple-system,sans-serif;
+ background:radial-gradient(620px 420px at 100% 0%,rgba(185,68,47,.20),transparent 70%),
+            radial-gradient(520px 360px at 0% 100%,rgba(62,92,118,.16),transparent 72%),
+            linear-gradient(165deg,#F8F3EA,#ECE2D2)}
+.bar{position:absolute;left:0;right:0;top:0;height:30px;background:rgba(255,255,255,.55);
+ box-shadow:0 1px 0 rgba(34,32,28,.06);display:flex;align-items:center;justify-content:flex-end;gap:16px;padding-right:18px;font-size:13.5px}
+.dots{display:flex;gap:4px}.dots i{width:11px;height:11px;border-radius:50%;background:#6B665E;opacity:.8}
+.item{display:flex;align-items:center;gap:6px;background:rgba(34,32,28,.10);border-radius:5px;padding:3px 8px;height:23px}
+.ico{width:16px;height:15px;border:1.3px solid #22201C;border-radius:3.5px;position:relative;overflow:hidden}
+.ico::before{content:"";position:absolute;left:0;right:0;top:0;height:3.4px;background:#22201C}
+.ico b{position:absolute;left:0;right:0;top:3.4px;bottom:0;display:flex;align-items:center;justify-content:center;font:700 8.5px/1 -apple-system,"SF Pro Text",sans-serif}
+.copy{position:absolute;left:70px;top:186px}
+h1{margin:0;font:900 98px/1.1 "Songti SC",serif;letter-spacing:.1em;display:flex;align-items:center}
+.seal{font:700 18px/1 "Songti SC",serif;letter-spacing:.16em;color:#FBF6EC;background:#B9442F;border-radius:5px;padding:8px 6px 8px 10px;margin-left:6px;margin-top:22px}
+.tag{font-size:24px;color:#5E584F;letter-spacing:.06em;margin:22px 0 34px}
+ul{list-style:none;margin:0;padding:0;font-size:17.5px;color:#4A453E;letter-spacing:.02em}
+li{margin:0 0 13px;display:flex;align-items:center}
+li::before{content:"";width:7px;height:7px;border-radius:50%;background:#B9442F;margin-right:14px}
+.shot{position:absolute;display:block}
+.dark{left:852px;top:92px;width:272px;filter:drop-shadow(0 22px 30px rgba(0,0,0,.30))}
+.light{left:646px;top:44px;width:298px;filter:drop-shadow(0 24px 34px rgba(60,40,20,.28)) drop-shadow(0 0 .5px rgba(34,32,28,.35))}
+</style></head><body>
+<div class="bar"><span class="dots"><i></i><i></i><i></i></span>
+ <span class="item"><span class="ico"><b id="d"></b></span><span id="lunar"></span></span><span id="clock"></span></div>
+<div class="copy">
+ <h1>岁时<span class="seal">万年历</span></h1>
+ <div class="tag">为中国人设计的 Mac 菜单栏日历</div>
+ <ul><li>周一开头 · 农历 · 二十四节气 · 传统节日</li><li>法定假日「休」「班」一目了然，新年安排自动同步</li>
+ <li>每天写一句记录、点一个颜色标记</li><li>⇧ 点击两天，算出间隔和工作日</li></ul>
+</div>
+<img class="shot dark" src="../docs/screenshots/dark.png">
+<img class="shot light" src="../docs/screenshots/light.png">
+<script>const q=new URLSearchParams(location.search);for(const k of['d','lunar','clock'])document.getElementById(k).textContent=q.get(k)||'';</script>
+</body></html>
