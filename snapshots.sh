@@ -18,7 +18,10 @@ $B --snapshot "$OUT/years.png" --overlay years
 $B --snapshot "$OUT/weekno-dark.png" --dark --weekno --date 2027-10-01
 $B --snapshot "$OUT/leap.png" --date 2025-07-30
 $B --snapshot "$OUT/large.png" --demo-notes --size 440x800 --date "$(date -v+7d +%Y-%m-%d)"
+day=(--demo-anniversaries --date 2027-09-06)
+$B --snapshot "$OUT/anniversary.png" "${day[@]}" --overlay anniversaryEditor
+day+=(--note '下班去取桂花蛋糕，记得带上相机。' --color 3)
 for p in xuan celadon indigo sakura ink system; do
-  $B --snapshot "$OUT/theme-$p.png" --demo-notes --palette $p
-  $B --snapshot "$OUT/theme-$p-dark.png" --demo-notes --palette $p --dark
+  $B --snapshot "$OUT/theme-$p.png" "${day[@]}" --palette "$p"
+  $B --snapshot "$OUT/theme-$p-dark.png" "${day[@]}" --palette "$p" --dark
 done

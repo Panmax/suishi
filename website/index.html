@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>岁时 · 为中国人设计的 Mac 菜单栏万年历</title>
-<meta name="description" content="岁时是一款开源免费的 macOS 菜单栏万年历：农历、二十四节气、法定节假日与调休、周一开头，支持每日记录、当天提醒、五色标记和 iCloud 同步。">
+<meta name="description" content="岁时是开源免费的 Mac 菜单栏万年历。查看农历、节气和法定假日调休，记录公历或农历纪念日，设置重复与提醒，支持 iCloud 云盘同步。">
 <meta property="og:title" content="岁时 · 为中国人设计的 Mac 菜单栏万年历">
-<meta property="og:description" content="农历、节气、节假日调休一眼看清。给未来的某天写下备忘，到时提醒你。开源免费。">
+<meta property="og:description" content="在 Mac 菜单栏看农历、节气和假期。记下家人的农历生日，每年都能在月历里找到。开源免费。">
 <meta property="og:image" content="https://suishi.jiapan.me/img/og.png">
 <meta property="og:url" content="https://suishi.jiapan.me/">
 <meta property="og:type" content="website">
@@ -53,7 +53,9 @@ nav a.link:hover{color:var(--red)}
 .stage{position:relative;display:flex;justify-content:center}
 .stage::before{content:"";position:absolute;inset:8% 4% 2%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--red) 20%,transparent),transparent);filter:blur(20px);transition:background .35s}
 .shot{position:relative;width:min(360px,86vw);border-radius:16px;box-shadow:0 30px 70px -28px rgba(0,0,0,.45),0 0 0 1px var(--line)}
-@media(max-width:860px){.hero{grid-template-columns:1fr;padding-top:52px;text-align:center}.hero p{margin-inline:auto}.cta{justify-content:center}}
+@media(min-width:861px){.hero{padding-top:clamp(32px,7vh,84px)}.shot{width:clamp(300px,40vh,360px)}}
+@media(max-width:860px){.hero{grid-template-columns:1fr;padding-top:52px;text-align:center}.hero p{margin-inline:auto;text-wrap:balance}.cta{justify-content:center}}
+@media(max-width:359px){.hero p{font-size:15px}}
 
 section{padding:76px 0}
 .eyebrow{font-size:13px;letter-spacing:.3em;color:var(--red);font-weight:600;margin-bottom:10px;transition:color .35s}
@@ -72,7 +74,7 @@ h2{font-size:clamp(30px,4vw,40px);margin-bottom:12px}
 .f{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px 24px;transition:background .35s}
 .f .ic{font-family:var(--serif);font-weight:900;font-size:22px;width:44px;height:44px;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--red) 11%,transparent);color:var(--red);margin-bottom:16px;transition:background .35s,color .35s}
 .f h3{font-size:19px;margin-bottom:6px}
-.f p{margin:0;color:var(--ink2);font-size:14.5px}
+.f p{margin:0;color:var(--ink2);font-size:14.5px;text-wrap:pretty}
 @media(max-width:860px){.grid{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.grid{grid-template-columns:1fr}}
 
@@ -115,16 +117,9 @@ footer a{text-decoration:none;color:var(--ink2)}
 footer a:hover{color:var(--red)}
 footer .sp{margin-right:auto}
 .hero p a{text-decoration-color:color-mix(in srgb,var(--red) 36%,transparent);text-underline-offset:4px}
-#shots,#reminders{scroll-margin-top:75px}
-#reminders{display:grid;grid-template-columns:1fr minmax(340px,42%);gap:7%;align-items:center;padding:38px 5%;background:var(--card);border:1px solid var(--line);border-radius:18px;margin-bottom:64px}
-#reminders h2{font-size:clamp(24px,3vw,34px);line-height:1.45}
-#reminders p{font-size:15px;color:var(--ink2);margin:14px 0 0}
-#reminders strong{color:var(--ink)}
-#reminders small{display:block;color:var(--ink2);margin-top:15px;font-size:13px}
-.examples{padding:14px;display:grid;gap:12px;background:color-mix(in srgb,var(--ink) 4%,var(--paper));border:1px solid var(--line);border-radius:17px}
-.examples img{border-radius:11px;box-shadow:0 2px 8px #0000000c;width:100%}
-@media(max-width:860px){#reminders{grid-template-columns:1fr;gap:24px;padding:26px 6%}.examples{width:min(100%,390px);justify-self:center}}
-@media(max-width:480px){.examples{padding:7px;gap:7px}#reminders{padding:21px 14px}}
+#shots,#anniversaries,#reminders{scroll-margin-top:75px}
+.f:target{border-color:color-mix(in srgb,var(--red) 54%,transparent)}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
@@ -141,7 +136,7 @@ footer .sp{margin-right:auto}
   <div>
     <h1>岁时<span class="seal">万年历</span></h1>
     <div class="tag">为中国人设计的 Mac 菜单栏日历</div>
-    <p>农历、节气、法定假日与调休，周一开头。点一下菜单栏，就看清今天、这个月和下一个假期，也可以<a href="#reminders"><b>给未来的某天写下备忘</b></a>，让岁时到时提醒你。</p>
+    <p>点开菜单栏，查农历、节气和调休。<br><a href="#anniversaries"><b>妈妈的农历生日</b></a>，记一次，年年标好。<br>给那天<a href="#reminders">留条备忘</a>，下班去取蛋糕。</p>
     <div class="cta">
       <a class="btn primary" id="dl" href="https://github.com/Panmax/suishi/releases/latest">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
@@ -151,13 +146,13 @@ footer .sp{margin-right:auto}
     <div class="meta">macOS 14 及以上 · Apple 芯片与 Intel 通用 · MIT 开源</div>
     <div class="picker" id="picker" aria-label="主题预览"></div>
   </div>
-  <div class="stage"><img class="shot" id="shot" src="img/theme-xuan.webp" width="720" height="1440" alt="岁时面板：月历、农历、节假日与当日详情"></div>
+  <div class="stage"><img class="shot" id="shot" src="img/theme-xuan.webp" width="720" height="1440" alt="九月月历里的妈妈生日，农历八月初六，58 岁。当天还记了取蛋糕的备忘"></div>
 </header>
 
 <section class="rule"><div class="wrap">
-  <blockquote>颜色只表达一件事：<br><em>红色 = 不用上班。</em></blockquote>
+  <blockquote>哪天放假，哪天补班，<br><em>一眼就能分清。</em></blockquote>
   <div>
-    <p style="margin:0;color:var(--ink2)">周末和法定假日是红的；调休要上班的周末会变回黑色，并盖一个小小的「班」字。不用再对着放假通知一天一天数。</p>
+    <p style="margin:0;color:var(--ink2)">周末和法定假日用主题色标出。遇上调休，周末要上班的那天会恢复常规字色，盖上一个小小的「班」字。不用再对着放假通知一天一天数。</p>
     <div class="chips">
       <span class="chip"><b>休</b>法定假日</span>
       <span class="chip work"><b>班</b>调休上班</span>
@@ -168,42 +163,28 @@ footer .sp{margin-right:auto}
 
 <section id="features"><div class="wrap">
   <div class="eyebrow">功能</div>
-  <h2>只做一件事，把它做好</h2>
-  <p class="lead">macOS 自带日历缺农历、缺节气、缺调休，还是周日开头。岁时把这些补齐，放进菜单栏。</p>
+  <h2>看日子，也记日子</h2>
+  <p class="lead">周一开头的月历里，空心圆是纪念日，实心点是当天的记录。</p>
   <div class="grid">
-    <div class="f"><div class="ic">历</div><h3>一眼看懂的月历</h3><p>周一开头，固定六行不跳动。农历、二十四节气、传统与公历节日，法定假日「休」、调休「班」整块着色。</p></div>
-    <div class="f"><div class="ic">详</div><h3>每一天的细节</h3><p>干支、生肖、星座，距下一节气和下一个假期还有几天，数九三伏，黄历宜忌（可关闭）。</p></div>
-    <div class="f"><div class="ic">记</div><h3>记录与当天提醒</h3><p>每天一段记录，自动保存。可以搜索、用五种颜色标记，也可以开启当天提醒。</p></div>
-    <div class="f"><div class="ic">云</div><h3>iCloud 同步</h3><p>开启后，记录通过自己的 iCloud 云盘按天合并。每台 Mac 独立设置提醒。支持 JSON 导入和导出。</p></div>
-    <div class="f"><div class="ic">跳</div><h3>快速跳转</h3><p>年份面板、直接输入日期，或者点一个节日、节气直接跳过去。支持 1901–2099 年。</p></div>
+    <div class="f"><div class="ic">历</div><h3>一眼看懂的月历</h3><p>固定六行，翻月不跳动。农历、二十四节气和传统节日都在格子里，法定假日标「休」，调休上班标「班」。</p></div>
+    <div class="f" id="anniversaries"><div class="ic">念</div><h3>公历与农历纪念日</h3><p>生日和纪念日可按年、月或周重复。保存前看接下来三次的日期，也能选当天、提前一天或一周提醒。</p></div>
+    <div class="f" id="reminders"><div class="ic">记</div><h3>每日记录与备忘</h3><p>每天一段记录，自动保存，可搜索、标颜色。在设置中开启「备忘当天提醒」，通知默认隐藏正文，点开就到那天。</p></div>
+    <div class="f"><div class="ic">详</div><h3>每一天的细节</h3><p>离下个假期、下个节气还有几天？点开日期就能看到。也可查干支、生肖、数九、三伏和黄历宜忌。</p></div>
+    <div class="f"><div class="ic">跳</div><h3>快速跳转</h3><p>点年份、输入日期，或者点一个节日、节气直接跳过去。支持 1901–2099 年。</p></div>
     <div class="f"><div class="ic">算</div><h3>间隔与工作日</h3><p>按住 <kbd>⇧</kbd> 点另一天，算出相隔几天、其中多少个工作日，调休也算在内。</p></div>
-    <div class="f"><div class="ic">色</div><h3>六套主题</h3><p>宣纸、青瓷、黛蓝、樱粉、墨白、系统，每套都有浅色与深色。面板大小可以拖动调整。</p></div>
+    <div class="f"><div class="ic">色</div><h3>六套主题</h3><p>宣纸、青瓷、黛蓝、樱粉、墨白和系统配色，都支持浅色与深色。拖动面板右下角就能调整大小。</p></div>
     <div class="f"><div class="ic">假</div><h3>假期自动更新</h3><p>国务院每年发布放假安排后，数据会自动同步到 App，不需要等新版本。</p></div>
-    <div class="f"><div class="ic">轻</div><h3>原生、安静</h3><p>SwiftUI 原生应用，不占 Dock。提醒在本机安排，断网也能用。</p></div>
+    <div class="f"><div class="ic">云</div><h3>iCloud 云盘同步</h3><p>多台 Mac 同步记录和纪念日，提醒分开设置。两类数据可分别导入和导出。</p></div>
   </div>
 </div></section>
 
 <section style="padding-top:20px"><div class="wrap">
-  <div id="reminders">
-    <div>
-      <div class="eyebrow">备忘当天提醒</div>
-      <h2>写在那一天，到时提醒你</h2>
-      <p>中秋早上要去北门接外婆？在日历选中中秋那天，记下时间和地点。到了当天，点一下通知，就能看到完整记录。</p>
-      <p>在「设置」里开启<strong>备忘当天提醒</strong>，允许 Mac 发送通知。已有和新写的未来文字记录，默认当天上午 9 点提醒。时间可以改，点记录旁的铃铛可以只关掉这一天。</p>
-      <p>默认<strong>隐藏正文</strong>，也可以选择显示原文首行。多台 Mac 共用记录时，提醒在每台设备上独立设置。</p>
-      <small>示例中 09:00 是提醒时间，正文里的 09:40 是见面时间。专注模式、屏幕共享和休眠可能影响通知显示。</small>
-    </div>
-    <div class="examples">
-      <img id="reminderOptions" loading="lazy" src="img/reminder-options.webp" width="652" height="254" alt="宣纸主题的备忘当天提醒设置，提醒时间为上午九点，通知内容选择只提醒">
-      <img id="reminderNote" loading="lazy" src="img/reminder-note.webp" width="676" height="554" alt="中秋节记录旁的铃铛显示 09:00，记录写着 09:40 到北门接外婆">
-    </div>
-  </div>
   <div id="shots" class="eyebrow">截图</div>
-  <h2>细节</h2>
-  <p class="lead">每个浮层都可以只用键盘操作，按 <kbd>esc</kbd> 逐层退出。</p>
+  <h2>打开岁时看看</h2>
+  <p class="lead">点开一个日子，查假期、记生日，或按住 <kbd>⇧</kbd> 再选一天算工作日。</p>
   <div class="gallery">
     <figure><img loading="lazy" src="img/spring-festival.webp" width="720" height="1440" alt="春节假期的月历"><figcaption><b>假期与调休</b>春节连休与补班一目了然</figcaption></figure>
-    <figure><img loading="lazy" src="img/picker.webp" width="720" height="1440" alt="跳转页"><figcaption><b>跳转</b>点节日、节气直接到那一天</figcaption></figure>
+    <figure><img loading="lazy" src="img/anniversary.webp" width="720" height="1440" alt="编辑妈妈的农历生日，预览接下来三年的公历日期和周岁，选择提前一天提醒"><figcaption><b>农历生日</b>先看接下来三次是哪天</figcaption></figure>
     <figure><img loading="lazy" src="img/range.webp" width="720" height="1440" alt="日期间隔计算"><figcaption><b>间隔计算</b>相隔天数与工作日</figcaption></figure>
     <figure><img loading="lazy" src="img/notes.webp" width="720" height="1440" alt="全部记录列表"><figcaption><b>全部记录</b>按将来与过去分组，可搜索</figcaption></figure>
   </div>
@@ -242,7 +223,7 @@ footer .sp{margin-right:auto}
 
 <section style="padding-top:10px"><div class="wrap">
   <div class="trust">
-    <div class="f"><div class="ic">私</div><h3>数据在你手里</h3><p>没有账号、没有统计、没有广告。记录只存在本机和你自己的 iCloud 云盘。</p></div>
+    <div class="f"><div class="ic">私</div><h3>数据在你手里</h3><p>无需注册，没有统计和广告。记录与纪念日保存在本机，也可以同步到自己的 iCloud 云盘。</p></div>
     <div class="f"><div class="ic">源</div><h3>MIT 开源</h3><p>全部代码在 GitHub 上。历法计算基于 lunar-javascript，假期数据来自国务院公告。</p></div>
     <div class="f"><div class="ic">免</div><h3>永久免费</h3><p>没有内购，没有专业版。觉得好用，去 GitHub 点个 Star 就是最大的支持。</p></div>
   </div>
@@ -274,8 +255,6 @@ function apply(){
   document.documentElement.style.colorScheme=dark?'dark':'light';
   shot.src='img/theme-'+cur+(dark?'-dark':'')+'.webp';
   picker.querySelectorAll('.sw[data-id]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===cur));
-  document.getElementById('reminderOptions').src='img/reminder-options'+(dark?'-dark':'')+'.webp';
-  document.getElementById('reminderNote').src='img/reminder-note'+(dark?'-dark':'')+'.webp';
   modeBtn.textContent=dark?'☾ 深色':'☀ 浅色';
 }
 THEMES.forEach(t=>{
