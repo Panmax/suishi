@@ -108,10 +108,7 @@ macOS 自带的日历缺农历、缺节气、缺调休，周日开头；网页�
 
 <img src="docs/dmg.png" width="560" alt="DMG 安装引导">
 
-> 岁时没有做 Apple 公证。第一次打开时请 **右键 → 打开**，或者在终端执行：
-> ```bash
-> xattr -dr com.apple.quarantine /Applications/岁时.app
-> ```
+> 岁时尚未使用 Apple Developer ID 签名，也未经过 Apple 公证。如提示无法验证开发者，请先确认下载来源和文件完整性，再参阅 [Apple 的安全打开指南](https://support.apple.com/zh-cn/102445)。发布页提供 SHA-256 校验值。
 
 **从源码构建**（只需 Command Line Tools，不需要 Xcode）：
 

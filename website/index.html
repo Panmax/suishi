@@ -99,7 +99,7 @@ h2{font-size:clamp(30px,4vw,40px);margin-bottom:12px}
 .steps li::before{content:counter(s);position:absolute;left:0;top:-2px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-family:var(--serif);font-weight:900;color:var(--red);border:1.5px solid var(--red)}
 .steps li b{color:var(--ink);display:block}
 .install img{border-radius:14px}
-.note{font-size:13.5px;color:var(--mute);border-left:2px solid var(--line);padding-left:14px}
+.note{font-size:13.5px;color:var(--ink2);border-left:2px solid var(--line);padding-left:14px}
 @media(max-width:860px){.install{grid-template-columns:1fr}}
 
 .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:0 36px}
@@ -211,16 +211,16 @@ footer .sp{margin-right:auto}
 <section id="install" class="rule"><div class="wrap install">
   <div>
     <div class="eyebrow">安装</div>
-    <h2>拖一下，就装好了</h2>
+    <h2>在 Mac 上安装岁时</h2>
     <ol class="steps" style="margin-top:26px">
       <li><b>下载 DMG</b>打开后把「岁时」拖到「应用程序」。</li>
-      <li><b>首次打开</b>在「应用程序」里右键点按岁时，选「打开」。</li>
+      <li><b>首次打开</b>在「应用程序」中打开岁时。如提示无法验证开发者，请先确认下载来源和文件完整性，再查看「系统设置」里的「隐私与安全性」。</li>
       <li><b>开始使用</b>点菜单栏里的日历图标，或按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd>。</li>
     </ol>
     <a class="btn primary" id="dl2" href="https://github.com/Panmax/suishi/releases/latest">下载最新版</a>
-    <p class="note" style="margin-top:24px">岁时目前没有 Apple 开发者签名，所以第一次打开需要右键确认一次。代码完全开源，可以自行构建。</p>
+    <p class="note" style="margin-top:24px">岁时尚未使用 Apple Developer ID 签名，也未经过 Apple 公证。<a href="https://github.com/Panmax/suishi/releases/latest">发布页</a>提供 SHA-256 校验值。<a href="https://support.apple.com/zh-cn/102445">查看 Apple 的安全打开指南</a>。</p>
   </div>
-  <img loading="lazy" src="img/dmg.webp" width="1504" height="1128" alt="安装引导页：把岁时拖到应用程序">
+  <img loading="lazy" src="img/dmg.webp" width="1280" height="710" alt="将左侧的岁时图标拖到右侧的应用程序文件夹">
 </div></section>
 
 <section><div class="wrap">

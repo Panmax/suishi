@@ -54,6 +54,6 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" Suishi-*.dmg Suishi-*.zip Suishi-*.sha256 appcast.xml --clobber
           else
             NOTES=$(awk "/^## ${VERSION} /{f=1;next} /^## /{f=0} f" CHANGELOG.md)
-            printf '%s\n\n**安装**：下载 `Suishi-%s.dmg`，打开后把「岁时」拖到「应用程序」。首次打开如提示无法验证开发者，请在「应用程序」里右键点按岁时 → 打开。\n' "$NOTES" "$VERSION" > notes.md
+            printf '%s\n\n**安装**　下载 `Suishi-%s.dmg`，打开后把「岁时」拖到「应用程序」。岁时尚未使用 Apple Developer ID 签名，也未经过 Apple 公证。如提示无法验证开发者，请先确认下载来源和文件完整性，再参阅 [Apple 的安全打开指南](https://support.apple.com/zh-cn/102445)。\n' "$NOTES" "$VERSION" > notes.md
             gh release create "$GITHUB_REF_NAME" Suishi-*.dmg Suishi-*.zip Suishi-*.sha256 appcast.xml --title "岁时 $GITHUB_REF_NAME" --notes-file notes.md
           fi
