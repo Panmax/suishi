@@ -325,8 +325,10 @@ final class Reminders: ObservableObject {
         let removeAll = !active
         let clear = delivered.filter { request in
             let key = String(request.identifier.dropFirst(Reminder.prefix.count))
-            return removeAll || muted.contains(key) || (saved != nil && !hasText(key)) ||
-                (!showsText && request.content.body != Reminder.privateBody)
+            if removeAll || muted.contains(key) { return true }
+            if saved == nil { return !showsText && request.content.body != Reminder.privateBody }
+            // A corrected note can leave yesterday's preview visible in Notification Center.
+            return !mayPresent(request.identifier, body: request.content.body)
         }.map(\.identifier)
         if !clear.isEmpty { center.clear(clear) }
 
@@ -354,7 +356,10 @@ final class Reminders: ObservableObject {
         }
         let old = Dictionary(uniqueKeysWithValues: pending.map { ($0.identifier, $0) })
         let obsolete = pending.filter { request in
-            desired[request.identifier] == nil || (!showsText && request.content.body != Reminder.privateBody)
+            guard let replacement = desired[request.identifier] else { return true }
+            // Withdraw obsolete text even if the system later rejects its replacement.
+            let body = request.content.body
+            return body != Reminder.privateBody && body != replacement.content.body
         }.map(\.identifier)
         if !obsolete.isEmpty { center.cancel(obsolete) }
         var rejected = Set<String>()

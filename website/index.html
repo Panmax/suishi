@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>岁时 · 为中国人设计的 Mac 菜单栏万年历</title>
-<meta name="description" content="岁时是一款开源免费的 macOS 菜单栏万年历：农历、二十四节气、法定节假日与调休、周一开头，还能给每一天写记录、做标记，并通过 iCloud 同步。">
+<meta name="description" content="岁时是一款开源免费的 macOS 菜单栏万年历：农历、二十四节气、法定节假日与调休、周一开头，支持每日记录、当天提醒、五色标记和 iCloud 同步。">
 <meta property="og:title" content="岁时 · 为中国人设计的 Mac 菜单栏万年历">
-<meta property="og:description" content="农历、节气、节假日调休一眼看清，顺手记一笔。开源免费。">
+<meta property="og:description" content="农历、节气、节假日调休一眼看清。给未来的某天写下备忘，到时提醒你。开源免费。">
 <meta property="og:image" content="https://suishi.jiapan.me/img/og.png">
 <meta property="og:url" content="https://suishi.jiapan.me/">
 <meta property="og:type" content="website">
@@ -114,6 +114,16 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 26px;align-items:center}
 footer a{text-decoration:none;color:var(--ink2)}
 footer a:hover{color:var(--red)}
 footer .sp{margin-right:auto}
+.hero p a{text-decoration-color:color-mix(in srgb,var(--red) 36%,transparent);text-underline-offset:4px}
+#reminders{scroll-margin-top:75px;display:grid;grid-template-columns:1fr minmax(340px,42%);gap:7%;align-items:center;padding:38px 5%;background:var(--card);border:1px solid var(--line);border-radius:18px;margin-bottom:64px}
+#reminders h2{font-size:clamp(24px,3vw,34px);line-height:1.45}
+#reminders p{font-size:15px;color:var(--ink2);margin:14px 0 0}
+#reminders strong{color:var(--ink)}
+#reminders small{display:block;color:var(--ink2);margin-top:15px;font-size:13px}
+.examples{padding:14px;display:grid;gap:12px;background:color-mix(in srgb,var(--ink) 4%,var(--paper));border:1px solid var(--line);border-radius:17px}
+.examples img{border-radius:11px;box-shadow:0 2px 8px #0000000c;width:100%}
+@media(max-width:860px){#reminders{grid-template-columns:1fr;gap:24px;padding:26px 6%}.examples{width:min(100%,390px);justify-self:center}}
+@media(max-width:480px){.examples{padding:7px;gap:7px}#reminders{padding:21px 14px}}
 </style>
 </head>
 <body>
@@ -130,7 +140,7 @@ footer .sp{margin-right:auto}
   <div>
     <h1>岁时<span class="seal">万年历</span></h1>
     <div class="tag">为中国人设计的 Mac 菜单栏日历</div>
-    <p>农历、节气、法定假日与调休，周一开头。点一下菜单栏，就看清今天、这个月和下一个假期，<b>顺手记一笔</b>。</p>
+    <p>农历、节气、法定假日与调休，周一开头。点一下菜单栏，就看清今天、这个月和下一个假期，也可以<a href="#reminders"><b>给未来的某天写下备忘</b></a>，让岁时到时提醒你。</p>
     <div class="cta">
       <a class="btn primary" id="dl" href="https://github.com/Panmax/suishi/releases/latest">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
@@ -162,17 +172,31 @@ footer .sp{margin-right:auto}
   <div class="grid">
     <div class="f"><div class="ic">历</div><h3>一眼看懂的月历</h3><p>周一开头，固定六行不跳动。农历、二十四节气、传统与公历节日，法定假日「休」、调休「班」整块着色。</p></div>
     <div class="f"><div class="ic">详</div><h3>每一天的细节</h3><p>干支、生肖、星座，距下一节气和下一个假期还有几天，数九三伏，黄历宜忌（可关闭）。</p></div>
-    <div class="f"><div class="ic">记</div><h3>记录与标记</h3><p>每天一段记录，自动保存。朱砂、藤黄、竹青、黛蓝、紫檀五色标记，全部记录可搜索。</p></div>
-    <div class="f"><div class="ic">云</div><h3>iCloud 同步</h3><p>记录存在你自己的 iCloud 云盘，多台 Mac 按天合并。也可以导出、导入 JSON。</p></div>
+    <div class="f"><div class="ic">记</div><h3>记录与当天提醒</h3><p>每天一段记录，自动保存。可以搜索、用五种颜色标记，也可以开启当天提醒。</p></div>
+    <div class="f"><div class="ic">云</div><h3>iCloud 同步</h3><p>开启后，记录通过自己的 iCloud 云盘按天合并。每台 Mac 独立设置提醒。支持 JSON 导入和导出。</p></div>
     <div class="f"><div class="ic">跳</div><h3>快速跳转</h3><p>年份面板、直接输入日期，或者点一个节日、节气直接跳过去。支持 1901–2099 年。</p></div>
     <div class="f"><div class="ic">算</div><h3>间隔与工作日</h3><p>按住 <kbd>⇧</kbd> 点另一天，算出相隔几天、其中多少个工作日，调休也算在内。</p></div>
     <div class="f"><div class="ic">色</div><h3>六套主题</h3><p>宣纸、青瓷、黛蓝、樱粉、墨白、系统，每套都有浅色与深色。面板大小可以拖动调整。</p></div>
     <div class="f"><div class="ic">假</div><h3>假期自动更新</h3><p>国务院每年发布放假安排后，数据会自动同步到 App，不需要等新版本。</p></div>
-    <div class="f"><div class="ic">轻</div><h3>原生、安静</h3><p>SwiftUI 原生应用，不占 Dock。空闲时 CPU 为 0，安装包不到 3 MB。</p></div>
+    <div class="f"><div class="ic">轻</div><h3>原生、安静</h3><p>SwiftUI 原生应用，不占 Dock。提醒在本机安排，断网也能用。</p></div>
   </div>
 </div></section>
 
 <section id="shots" style="padding-top:20px"><div class="wrap">
+  <div id="reminders">
+    <div>
+      <div class="eyebrow">备忘当天提醒</div>
+      <h2>写在那一天，到时提醒你</h2>
+      <p>中秋早上要去北门接外婆？在日历选中中秋那天，记下时间和地点。到了当天，点一下通知，就能看到完整记录。</p>
+      <p>在「设置」里开启<strong>备忘当天提醒</strong>，允许 Mac 发送通知。已有和新写的未来文字记录，默认当天上午 9 点提醒。时间可以改，点记录旁的铃铛可以只关掉这一天。</p>
+      <p>默认<strong>隐藏正文</strong>，也可以选择显示原文首行。多台 Mac 共用记录时，提醒在每台设备上独立设置。</p>
+      <small>示例中 09:00 是提醒时间，正文里的 09:40 是见面时间。专注模式、屏幕共享和休眠可能影响通知显示。</small>
+    </div>
+    <div class="examples">
+      <img id="reminderOptions" loading="lazy" src="img/reminder-options.webp" width="652" height="254" alt="宣纸主题的备忘当天提醒设置，提醒时间为上午九点，通知内容选择只提醒">
+      <img id="reminderNote" loading="lazy" src="img/reminder-note.webp" width="676" height="554" alt="中秋节记录旁的铃铛显示 09:00，记录写着 09:40 到北门接外婆">
+    </div>
+  </div>
   <div class="eyebrow">截图</div>
   <h2>细节</h2>
   <p class="lead">每个浮层都可以只用键盘操作，按 <kbd>esc</kbd> 逐层退出。</p>
@@ -249,6 +273,8 @@ function apply(){
   document.documentElement.style.colorScheme=dark?'dark':'light';
   shot.src='img/theme-'+cur+(dark?'-dark':'')+'.webp';
   picker.querySelectorAll('.sw[data-id]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===cur));
+  document.getElementById('reminderOptions').src='img/reminder-options'+(dark?'-dark':'')+'.webp';
+  document.getElementById('reminderNote').src='img/reminder-note'+(dark?'-dark':'')+'.webp';
   modeBtn.textContent=dark?'☾ 深色':'☀ 浅色';
 }
 THEMES.forEach(t=>{

@@ -36,6 +36,8 @@ jobs:
           test -s smoke.png
       - name: Package DMG
         run: OUT=Suishi-dev.dmg ./scripts/make-dmg.sh
+      - name: Verify packaged app and signature
+        run: ./scripts/verify-dmg.sh Suishi-dev.dmg
       - uses: actions/upload-artifact@v7
         with:
           name: Suishi-${{ github.sha }}

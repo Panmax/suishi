@@ -162,7 +162,8 @@ final class AppModel: ObservableObject {
         while m < 1 { m += 12; y -= 1 }
         while m > 12 { m -= 12; y += 1 }
         guard YMD.range.contains(y) else { return }
-        viewY = y; viewM = m
+        if viewY != y { viewY = y }
+        if viewM != m { viewM = m }
     }
     func go(years n: Int) { viewY = min(YMD.range.upperBound, max(YMD.range.lowerBound, viewY + n)) }
     func select(_ d: YMD, shift: Bool = false) {
@@ -171,8 +172,12 @@ final class AppModel: ObservableObject {
         if openedReminder != nil { openedReminder = nil }
         if reminders.hint != nil && d != selected { reminders.dismissHint() }
         if shift { rangeEnd = (d == selected) ? nil : d }
-        else { selected = d; rangeEnd = nil }
-        if d.y != viewY || d.m != viewM { viewY = d.y; viewM = d.m }
+        else {
+            if selected != d { selected = d }
+            if rangeEnd != nil { rangeEnd = nil }
+        }
+        if viewY != d.y { viewY = d.y }
+        if viewM != d.m { viewM = d.m }
     }
     func finishRange() {
         guard rangeEnd != nil else { return }
@@ -190,12 +195,12 @@ final class AppModel: ObservableObject {
     func savePanelSize() { ud.set(Double(panelW), forKey: "panelW"); ud.set(Double(panelH), forKey: "panelH") }
     func move(days n: Int) { select(selected.adding(days: n)) }
     func jump(to d: YMD) { overlay = .none; select(d) }
-    func goToday() { today = .today; select(today) }
+    func goToday() { refreshDay(); select(today) }
     var isAtToday: Bool { viewY == today.y && viewM == today.m && selected == today && rangeEnd == nil }
 
     func refreshDay() {
         let t = YMD.today
-        if t != today { today = t; objectWillChange.send(); onMenuChange?(); reminders.refresh() }
+        if t != today { today = t; onMenuChange?(); reminders.refresh() }
     }
 
     // MARK: notes

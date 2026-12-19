@@ -45,17 +45,7 @@ jobs:
           test "$(swift scripts/ed-public-key.swift < "$KEY")" = "$PUB" || { echo "SPARKLE_ED_PRIVATE_KEY does not match SUPublicEDKey"; exit 1; }
           cat appcast.xml
       - name: Verify DMG
-        shell: bash
-        run: |
-          set -euo pipefail
-          hdiutil verify "Suishi-$VERSION.dmg"
-          MNT=$(mktemp -d); hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "Suishi-$VERSION.dmg" >/dev/null
-          test -d "$MNT/岁时.app"
-          test -L "$MNT/应用程序"
-          test -f "$MNT/.DS_Store"
-          "$MNT/岁时.app/Contents/MacOS/Suishi" --selftest-sync > selftest.log || { cat selftest.log; exit 1; }
-          tail -1 selftest.log
-          hdiutil detach "$MNT" >/dev/null
+        run: ./scripts/verify-dmg.sh "Suishi-$VERSION.dmg"
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

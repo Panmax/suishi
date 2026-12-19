@@ -11,7 +11,7 @@ size = None
 files = [app]
 symlinks = {"应用程序": "/Applications"}
 icon = defines.get("icon")           # volume icon
-hide_extensions = [appname]
+# Hiding the extension adds com.apple.FinderInfo after signing and fails strict verification.
 
 background = defines["bg"]
 window_rect = ((200, 140), (640, 452))   # content 640×420 + title bar

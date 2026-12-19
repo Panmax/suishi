@@ -69,6 +69,22 @@ import UserNotifications
         let emoji = String(repeating: "日", count: 25) + "👩🏽‍🚀"
         check(Reminder.preview(" \n\t " + emoji + "不要\n二") == emoji + "…", "完整表情与首行截断")
         check(Reminder.preview("\r\n  北门  \n  ") == "北门" && Reminder.preview("北门\n南门") == "北门…", "空行与多行")
+        let panel = SuishiPanel(calendarFrame: NSRect(x: 0, y: 0, width: 360, height: 720))
+        check(panel.animationBehavior == .none && panel.styleMask.contains(.nonactivatingPanel),
+              "日历仅保留自定义淡出，重开不叠加系统窗口动画")
+        let nav = device("nav", TestCenter())
+        var updates = 0
+        let observer = nav.objectWillChange.sink { updates += 1 }
+        nav.goToday()
+        check(nav.isAtToday && updates == 0, "已在今天时不重复刷新")
+        let strideMonths = today.m == 12 ? -1 : 1
+        updates = 0
+        nav.go(months: strideMonths)
+        nav.goToday()
+        check(nav.isAtToday && updates == 2, "同年翻月往返只发布两次月份变化")
+        observer.cancel()
+        nav.select(tomorrow); nav.select(later, shift: true); nav.goToday()
+        check(nav.rangeEnd == nil && nav.isAtToday, "回到今天仍结束跨日选择")
         let authCenter = TestCenter(), authModel = device("auth", authCenter)
         let auth = authModel.reminders
         authCenter.failAuthorization = true
@@ -205,6 +221,26 @@ import UserNotifications
         r.refresh(); wait(r)
         check(center.queue[other] == nil, "时钟回拨不重复提醒")
         clock = Reminder.fire(today, minutes: 12 * 60)!
+        let staleCenter = TestCenter(), stale = device("stale", staleCenter)
+        let sr = stale.reminders
+        sr.enable(); wait(sr); sr.changePreview(true); wait(sr)
+        stale.setNote(tomorrow, text: "旧地址"); stale.writeNotes(); wait(sr)
+        staleCenter.fail = true
+        stale.setNote(tomorrow, text: "新地址"); stale.writeNotes(); wait(sr)
+        check(staleCenter.queue[id] == nil && sr.failed.contains(tomorrow.key) && !stale.needsSave,
+              "系统拒绝替换时不再投递过时的预览")
+        staleCenter.fail = false
+        sr.retry(); wait(sr)
+        check(staleCenter.queue[id]?.content.body == "新地址" && sr.issue == nil, "重试只安排最新已保存的内容")
+        let prior = staleCenter.queue[id]!
+        staleCenter.history = [prior]
+        staleCenter.queue = [:]
+        clock = Reminder.fire(tomorrow, minutes: 10 * 60)!
+        sr.refresh(); wait(sr)
+        check(staleCenter.history.count == 1, "唤醒后保留未变的历史预览")
+        stale.setNote(tomorrow, text: "新地址\n附注"); stale.writeNotes(); wait(sr)
+        check(staleCenter.history.isEmpty && staleCenter.queue.isEmpty, "修改首行后清理已送达的旧预览且不补发")
+        clock = Reminder.fire(today, minutes: 12 * 60)!
         let cCenter = TestCenter(), c = device("C", cCenter)
         c.reminders.enable(); wait(c.reminders)
         for i in 1...85 { c.setNote(today.adding(days: i), text: "测试 \(i)") }
@@ -213,6 +249,12 @@ import UserNotifications
         c.reminders.toggleMute(tomorrow.key); wait(c.reminders)
         check(c.reminders.waiting == 24 && cCenter.queue[Reminder.prefix + today.adding(days: 61).key] != nil, "空出名额后补入下一天")
 
+        clock = Reminder.fire(today.adding(days: 3), minutes: 10 * 60)!
+        c.reminders.refresh(); wait(c.reminders)
+        check(cCenter.queue.count == 60 && cCenter.queue[other] == nil &&
+              cCenter.queue[Reminder.prefix + today.adding(days: 63).key] != nil && c.reminders.waiting == 22,
+              "跨多天唤醒仅补入未来日期，不重排过期请求")
+        clock = Reminder.fire(today, minutes: 12 * 60)!
         let badCenter = TestCenter(), d = device("D", badCenter)
         d.reminders.enable(); wait(d.reminders)
         d.select(today)

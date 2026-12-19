@@ -17,6 +17,12 @@ func dlog(_ s: @autoclosure () -> String) {
 }
 
 final class SuishiPanel: NSPanel {
+    convenience init(calendarFrame: NSRect) {
+        self.init(contentRect: calendarFrame, styleMask: [.borderless, .nonactivatingPanel],
+                  backing: .buffered, defer: false)
+        // hidePanel already fades the window. Avoid a second AppKit ordering animation.
+        animationBehavior = .none
+    }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 }
@@ -89,8 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             NSLog("Suishi status item frame=\(NSStringFromRect(w.frame)) visible=\(self?.statusItem.isVisible ?? false)")
         }
 
-        panel = SuishiPanel(contentRect: NSRect(x: 0, y: 0, width: model.panelW, height: model.panelH),
-                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel = SuishiPanel(calendarFrame: NSRect(x: 0, y: 0, width: model.panelW, height: model.panelH))
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
