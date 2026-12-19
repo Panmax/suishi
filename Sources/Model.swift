@@ -10,7 +10,7 @@ struct Note: Codable, Equatable {
     var isEmpty: Bool { t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && c == 0 }
 }
 
-enum Overlay { case none, picker, notes, settings }
+enum Overlay { case none, picker, notes, settings, anniversaries, anniversaryEditor }
 
 enum MenuBarStyle: String, CaseIterable, Identifiable {
     case icon, iconLunar, dateLunar, full
@@ -28,11 +28,40 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
 final class AppModel: ObservableObject {
     let engine = LunarEngine()
     let reminders: Reminders
+    let anniversaries: AnniversaryStore
+    @Published var anniversaryDraft: AnniversaryDraft?
+    func editAnniversary(_ entry: AnniversaryEntry? = nil) {
+        guard anniversaryDraft == nil else { overlay = .anniversaryEditor; return }
+        anniversaryDraft = AnniversaryDraft(entry, day: selected, store: anniversaries, returnTo: overlay)
+        overlay = .anniversaryEditor
+    }
+    func closeOverlay() {
+        if let draft = anniversaryDraft {
+            if draft.dirty { draft.confirmation = .discard; return }
+            finishEditing()
+        } else { overlay = .none }
+    }
+    func finishEditing(jumpTo day: YMD? = nil) {
+        let back = anniversaryDraft?.returnTo ?? .none
+        anniversaryDraft = nil
+        overlay = day == nil ? back : .none
+        if pendingReminder != nil { retryNotes() }
+        else if let day { jump(to: day) }
+    }
+    func protectExport(_ url: URL) throws {
+        let target = url.standardizedFileURL.resolvingSymlinksInPath()
+        for store in [localURL, cloudFile, anniversaries.local, anniversaries.cloud] {
+            let path = store.standardizedFileURL.resolvingSymlinksInPath()
+            if target.path.caseInsensitiveCompare(path.path) == .orderedSame { throw CocoaError(.fileWriteFileExists) }
+        }
+    }
     private var editedText = Set<String>()
     private var mergedChanges = false
     func hasPendingText(_ key: String) -> Bool { editedText.contains(key) }
     @Published var reminderSettings = false
     @Published private(set) var pendingReminder: YMD?
+    private var pendingAnniversary = false
+    private(set) var openedAnniversary = false
     @Published private(set) var openedReminder: YMD?
     @Published private(set) var readTick = 0
     let localURL = AppModel.notesURL          // captured at init (self-tests run two models side by side)
@@ -118,6 +147,8 @@ final class AppModel: ObservableObject {
         viewY = t.y; viewM = t.m; selected = t
         let ud = Self.defaults
         reminders = Reminders(defaults: ud)
+        anniversaries = AnniversaryStore(local: Self.dataDir.appendingPathComponent("anniversaries.json"),
+                                         cloud: Self.cloudDir.appendingPathComponent("anniversaries.json"), defaults: ud)
         theme = ud.string(forKey: "theme") ?? "auto"
         paletteID = ud.string(forKey: "palette") ?? "xuan"
         T.palette = Palette.named(ud.string(forKey: "palette") ?? "xuan")
@@ -139,6 +170,15 @@ final class AppModel: ObservableObject {
             panelW = min(PANEL_MAX.width, max(PANEL_MIN.width, w)); panelH = min(PANEL_MAX.height, max(PANEL_MIN.height, h))
         }
         ud.set(true, forKey: "panelPresetsMigrated")
+        anniversaries.onStatus = { [weak self] in self?.objectWillChange.send() }
+        anniversaries.onChange = { [weak self] ask in
+            guard let self else { return }
+            self.objectWillChange.send()
+            self.reminders.anniversariesChanged(self.anniversaries.alarms, requestPermission: ask)
+            if self.icloud { self.anniversaries.sync() }
+        }
+        reminders.anniversariesChanged(anniversaries.alarms, requestPermission: false)
+        anniversaries.cloudEnabled = icloud
         if icloud { cloudSync() }
         holidaySync.loadLocal()
         syncEngine()
@@ -251,18 +291,22 @@ final class AppModel: ObservableObject {
         return notesAvailable
     }
 
-    func openReminder(_ day: YMD) {
+    func openReminder(_ day: YMD, anniversary: Bool = false) {
         guard day.isValid else { return }
         pendingReminder = day
+        pendingAnniversary = anniversary
+        guard anniversaryDraft == nil else { return }
         overlay = .none
         retryNotes()
     }
 
     func retryNotes() {
-        guard ensureLoaded(), savePending() else { return }
-        if let target = pendingReminder {
+        let viewingEvent = pendingReminder != nil && pendingAnniversary
+        guard (ensureLoaded() || viewingEvent), savePending() else { return }
+        if let target = pendingReminder, anniversaryDraft == nil {
             pendingReminder = nil
             jump(to: target)
+            openedAnniversary = viewingEvent
             openedReminder = target
             readTick += 1
         }
@@ -357,10 +401,7 @@ final class AppModel: ObservableObject {
 
     /// An export omits deletion markers and must never replace the live store.
     func exportNotes(to url: URL) throws {
-        let target = url.resolvingSymlinksInPath()
-        for store in [localURL, cloudFile] where target == store.resolvingSymlinksInPath() {
-            throw CocoaError(.fileWriteFileExists)
-        }
+        try protectExport(url)
         guard let data = exportData() else { throw CocoaError(.fileWriteUnknown) }
         try data.write(to: url, options: .atomic)
     }
@@ -399,6 +440,7 @@ final class AppModel: ObservableObject {
             return
         }
         icloud = on
+        anniversaries.cloudEnabled = on
         ud.set(on, forKey: "icloud")
         cloudTimer?.invalidate(); cloudTimer = nil
         cloudSeen = nil
@@ -408,6 +450,7 @@ final class AppModel: ObservableObject {
     /// Merge with the cloud file off the main thread. Polls every 5 s; cheap when nothing changed on either side.
     func cloudSync(force: Bool = false) {
         guard icloud else { return }
+        anniversaries.sync(force: force)
         if cloudTimer == nil {
             cloudTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.cloudSync() }
         }

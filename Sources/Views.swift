@@ -21,6 +21,8 @@ struct RootView: View {
                 DetailCard(model: model).padding(.horizontal, 10).padding(.top, 8)
                 FooterBar(reminders: model.reminders, model: model)
             }
+            .accessibilityHidden(model.overlay != .none)
+            .allowsHitTesting(model.overlay == .none)
             if model.overlay != .none {
                 OverlayContainer(model: model).transition(.opacity)
             }
@@ -266,6 +268,7 @@ struct MonthGrid: View {
     @ObservedObject var model: AppModel
     let cells: [Cell]
     var body: some View {
+        let marked = model.anniversaries.marks(from: cells.first?.ymd ?? model.selected, through: cells.last?.ymd ?? model.selected)
         let rows = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
         let r0 = model.rangeEnd.map { min($0, model.selected) }
         let r1 = model.rangeEnd.map { max($0, model.selected) }
@@ -284,11 +287,11 @@ struct MonthGrid: View {
                                 isToday: d == model.today,
                                 isSel: d == model.selected || d == model.rangeEnd,
                                 inRange: r0 != nil && d >= r0! && d <= r1! && d != model.selected,
-                                note: note)
+                                note: note, anniversary: marked.contains(d))
                             .onTapGesture { model.select(d, shift: NSEvent.modifierFlags.contains(.shift)) }
-                            .help(c.tip)
+                            .help(c.tip + (marked.contains(d) ? " · 有纪念日" : "") + " · ⇧ 点击另一天计算间隔")
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(c.m)月\(c.d)日 \(c.tip)\(note.map { $0.t.isEmpty ? " · 已标记" : " · 记录：" + $0.t } ?? "")")
+                            .accessibilityLabel("\(c.m)月\(c.d)日 \(c.tip)\(marked.contains(d) ? " · 纪念日" : "")\(note.map { $0.t.isEmpty ? " · 已标记" : " · 记录：" + $0.t } ?? "")")
                             .accessibilityAddTraits(d == model.selected ? [.isButton, .isSelected] : .isButton)
                             .accessibilityAction { model.select(d) }
                     }
@@ -303,6 +306,7 @@ struct DayCell: View {
     var height: CGFloat = 46
     let isToday: Bool, isSel: Bool, inRange: Bool
     let note: Note?
+    let anniversary: Bool
     @State private var hover = false
 
     var body: some View {
@@ -341,9 +345,12 @@ struct DayCell: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let note {
-                Circle().fill(note.c > 0 ? T.marks[safe: note.c] ?? T.mute : T.mute).frame(width: 4.5, height: 4.5).padding(.bottom, 2.5)
-            }
+            HStack(spacing: 3) {
+                if anniversary { Circle().strokeBorder(T.red, lineWidth: 1).frame(width: 5, height: 5) }
+                if let note {
+                    Circle().fill(note.c > 0 ? T.marks[safe: note.c] ?? T.mute : T.mute).frame(width: 4.5, height: 4.5)
+                }
+            }.padding(.bottom, 2.5)
         }
         .frame(height: height)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(bg))
@@ -384,7 +391,11 @@ struct DetailCard: View {
                     // The new date needs one layout pass. Ordinary panel opens schedule no work.
                     DispatchQueue.main.async {
                         guard model.readTick == tick, model.openedReminder == target else { return }
-                        proxy.scrollTo(NoteEditor.anchorID, anchor: .bottom)
+                        if model.openedAnniversary {
+                            proxy.scrollTo("day-anniversaries", anchor: .top)
+                        } else {
+                            proxy.scrollTo(NoteEditor.anchorID, anchor: .bottom)
+                        }
                     }
                 }
                 .onReceive(model.$focusTick.dropFirst()) { _ in
@@ -431,6 +442,9 @@ struct DayView: View {
                 .padding(.top, 6)
                 Text(dd.gz).font(.system(size: 11.5)).foregroundStyle(T.ink2).tracking(0.3).padding(.top, 2)
 
+                VStack(spacing: 0) {
+                    DayAnniversaries(model: model, day: day)
+                }.id("day-anniversaries")
                 if !dd.chips.isEmpty {
                     FlowLayout(spacing: 6) {
                         ForEach(dd.chips, id: \.self) { c in
@@ -456,6 +470,13 @@ struct DayView: View {
                         ReminderButton(model: model, reminders: model.reminders, day: day)
                     }
                     Spacer()
+                    Button { model.editAnniversary() } label: {
+                        HStack(spacing: 1) {
+                            Image(systemName: "plus").font(.system(size: 9, weight: .medium))
+                            Image(systemName: "bookmark").font(.system(size: 12))
+                        }.foregroundStyle(T.ink2).frame(width: 24, height: 20).contentShape(Rectangle())
+                    }.buttonStyle(.plain).hoverBG().help("为这天添加纪念日")
+                        .accessibilityLabel("为这天添加纪念日").disabled(!model.anniversaries.available)
                     MarkPicker(model: model, day: day).disabled(!model.notesAvailable)
                 }
                 .padding(.bottom, 8)
@@ -549,7 +570,7 @@ struct NoteEditor: View {
                 .focused($focused)
             if text.isEmpty {
                 Text(!model.notesAvailable ? "本机记录暂时无法读取" :
-                     model.openedReminder == day ? "这天的记录已清空" : "写点什么…  ⏎ 开始编辑，自动保存")
+                     model.openedReminder == day && !model.openedAnniversary ? "这天的记录已清空" : "写点什么…  ⏎ 开始编辑，自动保存")
                     .font(.system(size: 13)).foregroundStyle(T.mute)
                     .padding(.horizontal, 11).padding(.vertical, 7).allowsHitTesting(false)
             }
@@ -646,23 +667,27 @@ struct FooterBar: View {
                     TextButton(title: "知道了", color: T.red) { model.dismissWelcome() }
                 }
             } else {
-                HStack {
-                    TextButton(title: "全部记录") { model.overlay = .notes }.disabled(!model.notesAvailable)
-                    Spacer()
+                VStack(spacing: 1) {
                     if let issue = model.localIssue {
                         TextButton(title: model.pendingReminder == nil ? issue.rawValue + " · 重试" :
                                    (model.needsSave ? "重试保存并查看备忘" : "重试读取并查看备忘"), color: T.red, size: 10.5) { model.retryNotes() }
                             .lineLimit(1).minimumScaleFactor(0.8)
+                    } else if model.anniversaries.localIssue != nil {
+                        TextButton(title: "纪念日读取异常 · 重试", color: T.red) { model.anniversaries.reload() }
                     } else if let issue = reminders.issue {
                         TextButton(title: issue + " · 重试", color: T.red, size: 10.5) { reminders.retry() }
                             .lineLimit(1).minimumScaleFactor(0.8)
                     } else if let v = updates.available {
                         TextButton(title: "新版本 \(v) 可更新", color: T.red, size: 11) { updates.checkNow() }
-                    } else {
-                        Text("⇧ 点击另一天，计算间隔").font(.system(size: 10.5)).foregroundStyle(T.mute.opacity(0.85))
                     }
-                    Spacer()
-                    TextButton(title: "设置") { model.overlay = .settings }
+                    HStack {
+                        TextButton(title: "全部记录") { model.overlay = .notes }.disabled(!model.notesAvailable)
+                        Spacer()
+                        TextButton(title: "纪念日") { model.overlay = .anniversaries }
+                            .help("查看全部纪念日，或为所选日期新建纪念日")
+                        Spacer()
+                        TextButton(title: "设置") { model.overlay = .settings }
+                    }
                 }
             }
         }
@@ -683,12 +708,17 @@ struct OverlayContainer: View {
             HStack {
                 Text(title).font(T.serif(20, .bold)).tracking(1)
                 Spacer()
-                IconButton(system: "xmark") { model.overlay = .none }.help("关闭 (esc)")
+                IconButton(system: "xmark") { model.closeOverlay() }.help("关闭 (esc)")
             }
             .padding(.bottom, 12)
             switch model.overlay {
             case .picker: PickerOverlay(model: model)
             case .notes: NotesOverlay(model: model)
+            case .anniversaries: AnniversaryList(model: model, reminders: model.reminders)
+            case .anniversaryEditor:
+                if let draft = model.anniversaryDraft {
+                    AnniversaryEditor(model: model, draft: draft, reminders: model.reminders)
+                }
             case .settings: SettingsOverlay(model: model)
             case .none: EmptyView()
             }
@@ -701,6 +731,8 @@ struct OverlayContainer: View {
         switch model.overlay {
         case .picker: return "跳转"
         case .notes: return "全部记录"
+        case .anniversaries: return "全部纪念日"
+        case .anniversaryEditor: return model.anniversaryDraft?.original == nil ? "新建纪念日" : "编辑纪念日"
         case .settings: return "设置"
         case .none: return ""
         }
@@ -1039,6 +1071,9 @@ struct SettingsOverlay: View {
                     sep
                     toggle("同步到 iCloud 云盘", model.syncStatus.isEmpty ? "多台 Mac 共用记录，按天合并，较新的修改优先" : model.syncStatus,
                            Binding(get: { model.icloud }, set: { model.setICloud($0) }))
+                    if let issue = model.anniversaries.cloudIssue {
+                        Text(issue).font(.system(size: 11)).foregroundStyle(T.red)
+                    }
                     sep
                     ReminderSettings(reminders: model.reminders, unavailable: !model.notesAvailable)
                         .id(ReminderSettings.anchor)

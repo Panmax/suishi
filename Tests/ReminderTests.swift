@@ -94,6 +94,15 @@ import UserNotifications
         authCenter.failAuthorization = false
         auth.retry(); wait(auth)
         check(auth.active && auth.issue == nil && authCenter.authCount == 2, "授权异常后用户主动重试可恢复")
+        let prompt = TestCenter(), calendarAuth = device("calendarAuth", prompt).reminders
+        prompt.failAuthorization = true
+        calendarAuth.anniversariesChanged([(Anniversary(start: tomorrow, name: "纪念日"), 0)], requestPermission: true)
+        wait(calendarAuth)
+        check(prompt.queue.isEmpty && calendarAuth.issue != nil && !calendarAuth.enabled, "申请纪念日通知异常可见")
+        prompt.failAuthorization = false
+        calendarAuth.retry(); wait(calendarAuth)
+        check(prompt.authCount == 2 && prompt.queue.count == 3 && calendarAuth.issue == nil &&
+              !calendarAuth.enabled, "首次申请纪念日通知异常只需重试一次")
         let center = TestCenter(), m = device("A", center), r = m.reminders
         m.setNote(today, text: "今天随手记")
         m.setNote(today.adding(days: -1), text: "历史")
@@ -373,6 +382,159 @@ import UserNotifications
         let dismissed = device("gone", goneCenter)
         check(goneCenter.queue.isEmpty && dismissed.reminders.next == nil, "无横幅时也不重排旧时区已到点的提醒")
         clock = Reminder.fire(today, minutes: 12 * 60)!
+        do {
+            let eventCenter = TestCenter(), calendar = device("events", eventCenter)
+            let store = calendar.anniversaries
+            let daily = calendar.reminders
+            let target = today.adding(days: 9)
+            let event = Anniversary(start: target, name: "绝不展示的名字", kind: .birthday)
+            let key = Reminder.anniversaryID(target, lead: 7)
+            check(!daily.enabled && eventCenter.authCount == 0, "首次启动不申请纪念日权限")
+            let silent = try store.save(event, replacing: nil, lead: -1)
+            wait(daily)
+            check(eventCenter.authCount == 0 && eventCenter.queue.isEmpty, "新建默认不提醒")
+            let item = try store.save(event, replacing: silent, lead: 7)
+            wait(daily)
+            let trigger = eventCenter.queue[key]?.trigger as? UNCalendarNotificationTrigger
+            check(eventCenter.authCount == 1 && !daily.enabled && daily.hasAlarms, "独立开启纪念日，不捆绑备忘")
+            check(eventCenter.queue.count == 3, "每年只预排三次，避免占满系统队列")
+            check(trigger?.dateComponents.date == Reminder.fire(target.adding(days: -7), minutes: 540) &&
+                  Reminder.day(key) == target && Reminder.day("suishi.anniversary.9." + target.key) == nil,
+                  "提前一周按本地时间触发，点击定位目标日，拒绝非法间隔")
+            check(eventCenter.queue[key]?.content.body == Reminder.privateBody &&
+                  eventCenter.queue[key]?.content.title.contains(event.name) == false &&
+                  daily.mayPresent(key, body: Reminder.privateBody), "纪念日名称不进入通知")
+            daily.changeTime(8 * 60); wait(daily)
+            check(daily.nextAnniversary == Reminder.fire(target.adding(days: -7), minutes: 480),
+                  "更改本机时间更新纪念日")
+            calendar.setNote(target, text: "不要忘记取蛋糕")
+            calendar.writeNotes()
+            let bytes = try Data(contentsOf: calendar.localURL)
+            daily.enable(); wait(daily)
+            let noteID = Reminder.prefix + target.key
+            check(eventCenter.queue[noteID] != nil && eventCenter.queue[key] != nil, "提前通知和目标日备忘分别保留")
+            let same = try store.save(event, replacing: item, lead: 0)
+            wait(daily)
+            let merged = eventCenter.queue[noteID]
+            check(eventCenter.queue[key] == nil && merged?.content.title.contains("纪念日与备忘") == true &&
+                  eventCenter.queue[Reminder.anniversaryID(target, lead: 0)] == nil && daily.confirmed.contains(target.key),
+                  "目标日期和提醒时刻相同只排一次")
+            daily.toggleMute(target.key); wait(daily)
+            let sameKey = Reminder.anniversaryID(target, lead: 0)
+            check(eventCenter.queue[sameKey] != nil && eventCenter.queue[noteID] == nil, "单日静音备忘不关闭纪念日")
+            daily.disable(); wait(daily)
+            check(eventCenter.queue[sameKey] != nil, "关闭备忘提醒仍保留纪念日")
+            var otherEvent = event
+            otherEvent.name = "另一件事"
+            let extra = try store.save(otherEvent, replacing: nil, lead: 0)
+            wait(daily)
+            check(eventCenter.queue.count == 3 && store.on(target).count == 2, "同一天两个纪念日都能查看且合并通知")
+            calendar.editAnniversary(same)
+            calendar.anniversaryDraft?.rule.name = "尚未保存"
+            calendar.openReminder(target)
+            check(calendar.pendingReminder == target && calendar.anniversaryDraft?.rule.name == "尚未保存" &&
+                  calendar.overlay == .anniversaryEditor, "通知不覆盖正在编辑的纪念日")
+            calendar.finishEditing()
+            check(calendar.selected == target && calendar.pendingReminder == nil, "结束编辑后继续定位")
+            let stored = try Data(contentsOf: store.local)
+            do { try calendar.exportNotes(to: store.local); check(false, "备忘导出不得覆盖纪念日") }
+            catch { check((try? Data(contentsOf: store.local)) == stored, "备忘导出不会覆盖纪念日库") }
+            check(calendar.importData(stored) == AppModel.ImportError.invalid.rawValue, "纪念日不会误导入备忘")
+            try store.remove(extra); wait(daily)
+            check(eventCenter.queue[sameKey] != nil, "仅删一项仍保留同日另一项的通知")
+            try store.remove(same); wait(daily)
+            check(eventCenter.queue.isEmpty && !daily.hasAlarms && !daily.mayPresent(sameKey, body: Reminder.privateBody) &&
+                  (try? Data(contentsOf: calendar.localURL)) == bytes, "删最后一项撤销通知，备忘原文件不变")
+            let failure = TestCenter(), broken = device("noAlarm", failure)
+            failure.grant = false
+            let reminder = broken.reminders
+            let entry = try broken.anniversaries.save(event, replacing: nil, lead: 1)
+            wait(reminder)
+            check(failure.queue.isEmpty && reminder.issue != nil && broken.anniversaries.entries == [entry] &&
+                  !reminder.enabled, "通知权限被拒不丢纪念日，不启用备忘")
+            failure.status = .authorized; failure.fail = true
+            reminder.refresh(); wait(reminder)
+            check(reminder.issue != nil && reminder.nextAnniversary == nil, "系统拒绝接收纪念日时不误报已安排")
+            failure.fail = false; reminder.retry(); wait(reminder)
+            check(reminder.issue == nil && failure.queue.count == 3 && failure.authCount == 1, "单独重试纪念日成功")
+            let past = Anniversary(start: today, name: "已过时间", unit: .once)
+            try broken.anniversaries.save(past, replacing: entry, lead: 0)
+            wait(reminder)
+            check(failure.queue.isEmpty, "一次性纪念日已过提醒时间不补发")
+            let week = Anniversary(start: tomorrow, name: "每周", unit: .week)
+            try broken.anniversaries.save(week, replacing: nil, lead: 0)
+            wait(reminder)
+            check(failure.queue.count == 12, "按周预排十二次")
+            clock = Reminder.fire(today.adding(days: 16), minutes: 720)!
+            reminder.refresh(); wait(reminder)
+            check(failure.queue.count == 12 && failure.queue[Reminder.anniversaryID(tomorrow, lead: 0)] == nil &&
+                  reminder.nextAnniversary == Reminder.fire(today.adding(days: 22), minutes: 540),
+                  "跨周唤醒补充最近日期，不重排已过纪念日")
+            clock = Reminder.fire(today, minutes: 720)!
+        } catch { check(false, "纪念日与提醒集成测试异常 \(error)") }
+        AnniversaryTests.dates(check)
+        do { try AnniversaryTests.storage(root: root, check: check) }
+        catch { check(false, "纪念日存储异常 \(error)") }
+        do {
+            let cloud = root.appendingPathComponent("other-cloud")
+            try FileManager.default.createDirectory(at: cloud, withIntermediateDirectories: true)
+            AppModel.cloudRootOverride = cloud
+            let a = device("syncAnnA", TestCenter()), b = device("syncAnnB", TestCenter())
+            func settle(_ test: () -> Bool) -> Bool {
+                let limit = Date().addingTimeInterval(5)
+                while !test() && Date() < limit {
+                    a.cloudSync(force: true)
+                    b.cloudSync(force: true)
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.035))
+                }
+                return test()
+            }
+            let name = Anniversary(start: tomorrow, name: "只同步规则")
+            let original = try a.anniversaries.save(name, replacing: nil, lead: 7)
+            a.setICloud(true)
+            b.setICloud(true)
+            check(settle { b.anniversaries.entries == [original] } && b.anniversaries.lead(original.event) == -1,
+                  "模拟双 Mac 开启同步，纪念日跨机而提醒独立")
+            let syncedData = try Data(contentsOf: a.anniversaries.cloud)
+            let oldClient = AppModel.exchange(local: [tomorrow.key: Note(t: "旧版写入", c: 1)], url: a.cloudFile)
+            check(oldClient.error == nil && (try? Data(contentsOf: a.anniversaries.cloud)) == syncedData,
+                  "旧版只读写 notes.json，纪念日文件未改变")
+            b.setICloud(false)
+            try a.anniversaries.remove(original)
+            let offline = try b.anniversaries.save(Anniversary(start: later, name: "离线新增"), replacing: nil, lead: -1)
+            b.setICloud(true)
+            check(settle { a.anniversaries.entries == [offline] && b.anniversaries.entries == [offline] },
+                  "离线新增与另一端删除后，重连收敛且不复活旧项")
+            a.setICloud(false)
+            b.setICloud(false)
+            let daily = device("notesDamaged", TestCenter())
+            try Data("损坏".utf8).write(to: daily.localURL)
+            let reopened = device("notesDamaged", TestCenter())
+            try reopened.anniversaries.save(name, replacing: nil, lead: -1)
+            reopened.openReminder(tomorrow, anniversary: true)
+            check(!reopened.notesAvailable && reopened.selected == tomorrow && reopened.openedAnniversary,
+                  "备忘损坏时仍可单独查看纪念日")
+            let c = TestCenter()
+            let many = device("manyEvents", c)
+            many.reminders.enable(); wait(many.reminders)
+            for i in 1...77 { many.setNote(today.adding(days: i), text: "备忘 \(i)") }
+            many.writeNotes(); wait(many.reminders)
+            let early = Anniversary(start: today.adding(days: 10), name: "优先排近期", unit: .once)
+            let saved = try many.anniversaries.save(early, replacing: nil, lead: 7)
+            wait(many.reminders)
+            let earlyID = Reminder.anniversaryID(early.start, lead: 7)
+            check(c.queue.count == 60 && c.queue[earlyID] != nil && many.reminders.waiting == 18 &&
+                  c.queue[Reminder.prefix + today.adding(days: 60).key] == nil, "合并队列仍按投递日期优先，备忘显示准确待排数量")
+            if let notification = c.queue[earlyID] {
+                c.history = [notification]
+                c.queue[earlyID] = nil
+                many.reminders.refresh(); wait(many.reminders)
+                check(c.queue[earlyID] == nil && many.reminders.confirmed.contains(early.start.key),
+                      "提前提醒已投递不重复安排，也不取消未来的同日备忘")
+            } else { check(false, "提前一周的通知应已安排") }
+            try many.anniversaries.remove(saved); wait(many.reminders)
+            check(c.history.isEmpty && c.queue.count == 60, "纪念日删除后清理通知中心并保留其他备忘")
+        } catch { check(false, "跨机与队列检查异常 \(error)") }
         print(failures == 0 ? "ALL PASS" : "\(failures) FAIL")
         exit(failures == 0 ? 0 : 1)
     }

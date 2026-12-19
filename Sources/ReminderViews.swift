@@ -89,7 +89,7 @@ struct ReminderSettings: View {
             }
             if reminders.asking {
                 hint("正在申请通知权限…")
-            } else if reminders.enabled && reminders.blocked {
+            } else if (reminders.enabled || reminders.hasAlarms) && reminders.blocked {
                 hint("系统通知未开启，记录仍会保存。")
                 HStack {
                     if reminders.permission == .denied {
@@ -99,32 +99,38 @@ struct ReminderSettings: View {
                         }
                     }
                     Spacer()
-                    TextButton(title: "关闭本机提醒", size: 12) { reminders.disable() }
+                    if reminders.enabled { TextButton(title: "关闭备忘提醒", size: 12) { reminders.disable() } }
                 }
-            } else if reminders.enabled {
+            } else if reminders.enabled || reminders.hasAlarms {
                 HStack {
-                    Text("提醒时间").font(.system(size: 12))
+                    Text(reminders.hasAlarms ? "提醒时间 · 含纪念日" : "提醒时间").font(.system(size: 12))
                     Spacer()
                     DatePicker("提醒时间", selection: time, displayedComponents: .hourAndMinute)
                         .labelsHidden().datePickerStyle(.field).controlSize(.small)
                 }
-                HStack {
-                    Text("通知内容").font(.system(size: 12))
-                    Spacer()
-                    Picker("通知内容", selection: Binding(get: { reminders.showsText }, set: reminders.changePreview)) {
-                        Text("只提醒").tag(false)
-                        Text("原文首行").tag(true)
-                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                if reminders.hasAlarms {
+                    hint("关闭上方开关只影响备忘。纪念日名称始终隐藏。")
+                    hint("按年预排三次，按月和周预排十二次。岁时运行时自动补入。")
                 }
-                if reminders.showsText { hint("首行可能出现在锁屏或共享屏幕上。") }
-                if unavailable { hint("记录暂时无法读取，原提醒可能仍生效。") }
-                else if let day = reminders.next.flatMap(YMD.init(key:)) {
-                    hint("下次提醒 · \(day.y)年\(day.m)月\(day.d)日 \(reminders.time)（当地时间）")
-                } else if reminders.issue == nil {
-                    hint(reminders.busy ? "正在核对提醒…" : "暂无待发提醒")
-                }
-                if reminders.waiting > 0 {
-                    hint("还有 \(reminders.waiting) 天待安排。岁时运行时按日期依次补入，请保持应用运行。")
+                if reminders.enabled {
+                    HStack {
+                        Text("通知内容").font(.system(size: 12))
+                        Spacer()
+                        Picker("通知内容", selection: Binding(get: { reminders.showsText }, set: reminders.changePreview)) {
+                            Text("只提醒").tag(false)
+                            Text("原文首行").tag(true)
+                        }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                    }
+                    if reminders.showsText { hint("首行可能出现在锁屏或共享屏幕上。") }
+                    if unavailable { hint("记录暂时无法读取，原提醒可能仍生效。") }
+                    else if let day = reminders.next.flatMap(YMD.init(key:)) {
+                        hint("下次提醒 · \(day.y)年\(day.m)月\(day.d)日 \(reminders.time)（当地时间）")
+                    } else if reminders.issue == nil {
+                        hint(reminders.busy ? "正在核对提醒…" : "暂无待发提醒")
+                    }
+                    if reminders.waiting > 0 {
+                        hint("还有 \(reminders.waiting) 天待安排。岁时运行时按日期依次补入，请保持应用运行。")
+                    }
                 }
             } else {
                 hint("每天 \(reminders.time)，\(reminders.showsText ? "显示原文首行" : "只显示日期")。纯颜色标记不提醒。")

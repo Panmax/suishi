@@ -38,7 +38,16 @@ enum Snapshot {
         if let r = val("--range").flatMap(YMD.init(key:)) { model.select(r, shift: true) }
         if let o = val("--note") { model.setNote(model.selected, text: o, color: Int(val("--color") ?? "1") ?? 1) }
         if let v = val("--update-preview") { Updates.shared.preview = true; Updates.shared.available = v.isEmpty || v == "none" ? nil : v }
+        if args.contains("--demo-anniversaries") {
+            let birthday = Anniversary(start: YMD(1969, 8, 6), name: "妈妈生日", kind: .birthday, lunar: true, showCount: true)
+            do {
+                try model.anniversaries.save(birthday, replacing: nil, lead: 1)
+                try model.anniversaries.save(Anniversary(start: YMD(2016, 9, 22), name: "结婚纪念日", showCount: true), replacing: nil, lead: -1)
+            } catch { fatalError("demo anniversary: \(error)") }
+        }
         switch val("--overlay") {
+        case "anniversaries": model.overlay = .anniversaries
+        case "anniversaryEditor": model.editAnniversary(model.anniversaries.entries.first)
         case "settings": model.overlay = .settings
         case "notes": model.overlay = .notes
         case "picker": model.overlay = .picker

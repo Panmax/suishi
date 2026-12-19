@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     var hideGen = 0               // which fade a completion handler belongs to
     var outsideMonitor: Any?
 
-    private var launchReminder: YMD?
+    private var launchReminder: (day: YMD, anniversary: Bool)?
 
     func applicationWillFinishLaunching(_ n: Notification) {
         AppDelegate.shared = self
@@ -61,10 +61,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                                 withCompletionHandler done: @escaping () -> Void) {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let day = Reminder.day(response.notification.request.identifier) else { done(); return }
+        let anniversary = Reminder.event(response.notification.request.identifier) != nil
         DispatchQueue.main.async {
             if let app = AppDelegate.shared {
-                if app.panel == nil { app.launchReminder = day }
-                else { app.showPanel(reminder: day) }
+                if app.panel == nil { app.launchReminder = (day, anniversary) }
+                else { app.showPanel(reminder: day, anniversary: anniversary) }
             }
             done()
         }
@@ -114,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         registerHotkey()
         Updates.shared.isPanelVisible = { [weak self] in
             guard let self else { return true }
-            return self.panel.isVisible || self.model.needsSave
+            return self.panel.isVisible || self.model.needsSave || self.model.anniversaryDraft != nil
         }
         Updates.shared.start()
         // live resize: keep the top-left corner where it is while dragging
@@ -154,9 +155,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                 self?.model.reminders.refresh()
             }
         }
-        if let day = launchReminder {
+        if let target = launchReminder {
             launchReminder = nil
-            showPanel(reminder: day)
+            showPanel(reminder: target.day, anniversary: target.anniversary)
         }
 
         // A menu-bar app has no window, so on first run open the panel under the icon; otherwise people
@@ -184,6 +185,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let draft = model.anniversaryDraft, draft.dirty {
+            draft.confirmation = .discard
+            showPanel()
+            return .terminateCancel
+        }
         if model.flushOnQuit() {
             // A last keystroke may have just been persisted. Let its add/cancel finish,
             // without ever hanging quit on an unresponsive notification service.
@@ -274,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         statusItem.menu = nil
     }
     @objc func openFromMenu() { showPanel() }
-    @objc func openSettings() { model.overlay = .settings; showPanel() }
+    @objc func openSettings() { if model.anniversaryDraft == nil { model.overlay = .settings }; showPanel() }
 
     // MARK: panel
 
@@ -285,7 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         else { showPanel() }
     }
 
-    func showPanel(reminder: YMD? = nil) {
+    func showPanel(reminder: YMD? = nil, anniversary: Bool = false) {
         presented = true
         // Cancel an in-flight fade before showing the panel again.
         if hiding {
@@ -300,7 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() { editor.unmarkText() }
             panel.makeFirstResponder(nil)
             model.dismissWelcome()
-            model.openReminder(reminder)
+            model.openReminder(reminder, anniversary: anniversary)
         } else { model.retryNotes() }
         if !panel.isVisible { model.shownAt = Date() }
         if reminder == nil && !restoringDraft && !panel.isVisible && model.rangeEnd == nil && model.overlay == .none {
@@ -409,13 +415,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                 if let sel = edit[ch] { return NSApp.sendAction(sel, to: nil, from: self) }
             }
             if e.charactersIgnoringModifiers == "w" { hidePanel(); return true }
-            if e.charactersIgnoringModifiers == "," { model.overlay = .settings; return true }
+            if e.charactersIgnoringModifiers == "," { if model.anniversaryDraft == nil { model.overlay = .settings }; return true }
             if e.charactersIgnoringModifiers == "q" { NSApp.terminate(nil); return true }
             return false
         }
         if Int(e.keyCode) == kVK_Escape {
             if editing { panel.makeFirstResponder(nil); return true }
-            if model.overlay != .none { model.overlay = .none; return true }
+            if model.overlay != .none { model.closeOverlay(); return true }
             if model.rangeEnd != nil { model.finishRange(); return true }
             hidePanel(); return true
         }
@@ -453,6 +459,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     }
 
     // MARK: export / import
+
+    func anniversaryBackup(export: Bool) {
+        keepOpen = true
+        defer { keepOpen = false; panel.makeKeyAndOrderFront(nil) }
+        let panel: NSSavePanel = export ? NSSavePanel() : NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        if export { panel.nameFieldStringValue = "岁时纪念日-\(YMD.today.key).json" }
+        panel.level = .popUpMenu + 1
+        NSApp.activate()
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let alert = NSAlert()
+        do {
+            if export {
+                try model.protectExport(url)
+                try model.anniversaries.export(to: url)
+                return
+            }
+            let count = try model.anniversaries.importData(Data(contentsOf: url))
+            alert.messageText = count > 0 ? "已导入 \(count) 个纪念日" : "没有新的纪念日"
+            alert.informativeText = "提醒偏好仅保存在本机，不随文件导入。"
+        } catch {
+            alert.messageText = export ? "纪念日导出失败" : "纪念日导入失败"
+            alert.informativeText = error.localizedDescription
+        }
+        alert.window.level = .popUpMenu + 1
+        alert.runModal()
+    }
 
     func exportNotes() {
         keepOpen = true; defer { keepOpen = false; panel.makeKeyAndOrderFront(nil) }
