@@ -115,7 +115,8 @@ footer a{text-decoration:none;color:var(--ink2)}
 footer a:hover{color:var(--red)}
 footer .sp{margin-right:auto}
 .hero p a{text-decoration-color:color-mix(in srgb,var(--red) 36%,transparent);text-underline-offset:4px}
-#reminders{scroll-margin-top:75px;display:grid;grid-template-columns:1fr minmax(340px,42%);gap:7%;align-items:center;padding:38px 5%;background:var(--card);border:1px solid var(--line);border-radius:18px;margin-bottom:64px}
+#shots,#reminders{scroll-margin-top:75px}
+#reminders{display:grid;grid-template-columns:1fr minmax(340px,42%);gap:7%;align-items:center;padding:38px 5%;background:var(--card);border:1px solid var(--line);border-radius:18px;margin-bottom:64px}
 #reminders h2{font-size:clamp(24px,3vw,34px);line-height:1.45}
 #reminders p{font-size:15px;color:var(--ink2);margin:14px 0 0}
 #reminders strong{color:var(--ink)}
@@ -182,7 +183,7 @@ footer .sp{margin-right:auto}
   </div>
 </div></section>
 
-<section id="shots" style="padding-top:20px"><div class="wrap">
+<section style="padding-top:20px"><div class="wrap">
   <div id="reminders">
     <div>
       <div class="eyebrow">备忘当天提醒</div>
@@ -197,7 +198,7 @@ footer .sp{margin-right:auto}
       <img id="reminderNote" loading="lazy" src="img/reminder-note.webp" width="676" height="554" alt="中秋节记录旁的铃铛显示 09:00，记录写着 09:40 到北门接外婆">
     </div>
   </div>
-  <div class="eyebrow">截图</div>
+  <div id="shots" class="eyebrow">截图</div>
   <h2>细节</h2>
   <p class="lead">每个浮层都可以只用键盘操作，按 <kbd>esc</kbd> 逐层退出。</p>
   <div class="gallery">
