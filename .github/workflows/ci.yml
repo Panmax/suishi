@@ -28,6 +28,8 @@ jobs:
         run: ARCHS="arm64 x86_64" ./build.sh
       - name: iCloud sync self-test (two simulated Macs)
         run: '"build/岁时.app/Contents/MacOS/Suishi" --selftest-sync'
+      - name: Local reminders (isolated notification center)
+        run: bash Tests/run-reminders.sh
       - name: Smoke test (off-screen render)
         run: |
           "build/岁时.app/Contents/MacOS/Suishi" --snapshot smoke.png --demo-notes

@@ -61,6 +61,7 @@ macOS 自带的日历缺农历、缺节气、缺调休，周日开头；网页�
 
 ### ✍️ 记录与标记
 - 每天一段记录，自动保存
+- [备忘当天提醒](#备忘当天提醒)，可单独关闭某一天
 - 朱砂 / 藤黄 / 竹青 / 黛蓝 / 紫檀 五色标记
 - 「全部记录」按即将到来 / 过去分组，可搜索
 - **iCloud 云盘同步**：多台 Mac 共用记录，按天合并
@@ -151,6 +152,16 @@ flowchart LR
 - 设置页可以看到「已收录至 20XX 年」，也能手动「立即检查」
 - 发现数据不对？[提一个日期数据 issue](https://github.com/Panmax/suishi/issues/new?template=data_error.yml)
 
+## 备忘当天提醒
+
+在「设置」打开「备忘当天提醒」，允许 macOS 发送通知。首次把文字写到未来日期并保存后，也可以点记录旁的「开启提醒」进入设置。默认关闭。
+
+- 开启后，已有和新写的未来文字记录都在当天上午 9 点提醒，时间可调。当天新写的随手记、过去的记录和纯颜色标记不提醒。
+- 点记录旁的铃铛可以只关闭这一天，再点一次恢复。改写会更新待发通知，清空文字会取消提醒。点通知直接回到对应日期。
+- 默认只显示日期。选择「原文首行」后，首个非空行的前 26 个字符可能出现在锁屏、共享屏幕和通知中心。
+- 开关、时间、预览和单日静音只在本机生效，不随 iCloud 或导出文件同步。两台 Mac 都开启时，两台都可能收到提醒。
+- 岁时按日期优先安排最近 60 个提醒日。更多日期会在应用运行时陆续补入，设置中会显示待安排的天数。已交给系统的提醒由 macOS 处理，专注模式、休眠和系统通知设置可能影响显示。岁时不会额外补发过期提醒。
+
 ## iCloud 同步
 
 在 设置 → **同步到 iCloud 云盘** 打开即可，不需要登录任何账号。
@@ -172,8 +183,9 @@ flowchart LR
 ```bash
 ./build.sh                          # 构建 build/岁时.app
 ARCHS="arm64 x86_64" ./build.sh     # universal
-node --test Tests/*.test.mjs        # 农历 / 节气 / 假期 / 工作日测试（19 项）
-"build/岁时.app/Contents/MacOS/Suishi" --selftest-sync   # iCloud 合并自测（9 项）
+node --test Tests/*.test.mjs        # 农历 / 节气 / 假期 / 工作日测试
+"build/岁时.app/Contents/MacOS/Suishi" --selftest-sync   # iCloud 合并自测
+bash Tests/run-reminders.sh          # 使用模拟通知中心，不申请系统权限
 ./snapshots.sh                      # 离屏渲染全部截图（不读写你的真实数据）
 ```
 
@@ -183,7 +195,7 @@ node --test Tests/*.test.mjs        # 农历 / 节气 / 假期 / 工作日测试
 
 | 农历范围 | 节气 | 节日规则 | 法定假日数据 | 自动化测试 |
 | :---: | :---: | :---: | :---: | :---: |
-| **1901 – 2099** | **24** | **29** | ![](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FPanmax%2Fsuishi%2Fmain%2Fdata%2Fholidays.json&query=%24.coverage&label=%E8%87%B3&suffix=%20%E5%B9%B4&color=B9442F) | **19 + 9 项** |
+| **1901 – 2099** | **24** | **29** | ![](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FPanmax%2Fsuishi%2Fmain%2Fdata%2Fholidays.json&query=%24.coverage&label=%E8%87%B3&suffix=%20%E5%B9%B4&color=B9442F) | [日历、同步、备忘提醒](.github/workflows/ci.yml) |
 
 <div align="center">
 

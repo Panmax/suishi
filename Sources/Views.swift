@@ -19,7 +19,7 @@ struct RootView: View {
             VStack(spacing: 0) {
                 CalendarSection(model: model).padding(.horizontal, 12).padding(.top, 14)
                 DetailCard(model: model).padding(.horizontal, 10).padding(.top, 8)
-                FooterBar(model: model)
+                FooterBar(reminders: model.reminders, model: model)
             }
             if model.overlay != .none {
                 OverlayContainer(model: model).transition(.opacity)
@@ -379,6 +379,14 @@ struct DetailCard: View {
                 .coordinateSpace(name: "detail")
                 .id("\(model.selected.key)|\(model.rangeEnd?.key ?? "")")
                 .onPreferenceChange(MoreBelowKey.self) { more = $0 }
+                .onChange(of: model.readTick, initial: true) { _, tick in
+                    guard let target = model.openedReminder else { return }
+                    // The new date needs one layout pass. Ordinary panel opens schedule no work.
+                    DispatchQueue.main.async {
+                        guard model.readTick == tick, model.openedReminder == target else { return }
+                        proxy.scrollTo(NoteEditor.anchorID, anchor: .bottom)
+                    }
+                }
                 .onReceive(model.$focusTick.dropFirst()) { _ in
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(NoteEditor.anchorID, anchor: .bottom) }
                 }
@@ -444,11 +452,14 @@ struct DayView: View {
 
                 HStack {
                     Text("记录").font(.system(size: 11.5)).foregroundStyle(T.mute)
+                    if day >= model.today, let note = model.note(day), !note.t.isEmpty {
+                        ReminderButton(model: model, reminders: model.reminders, day: day)
+                    }
                     Spacer()
                     MarkPicker(model: model, day: day).disabled(!model.notesAvailable)
                 }
                 .padding(.bottom, 8)
-                NoteEditor(model: model, day: day).disabled(!model.notesAvailable).id(NoteEditor.anchorID)
+                NoteEditor(model: model, day: day).id(model.readTick).disabled(!model.notesAvailable).id(NoteEditor.anchorID)
 
                 if model.huangli {
                     DashedLine().padding(.top, 12).padding(.bottom, 10)
@@ -537,7 +548,8 @@ struct NoteEditor: View {
                 .padding(.horizontal, 6).padding(.vertical, 7)
                 .focused($focused)
             if text.isEmpty {
-                Text(model.notesAvailable ? "写点什么…  ⏎ 开始编辑，自动保存" : "本机记录暂时无法读取")
+                Text(!model.notesAvailable ? "本机记录暂时无法读取" :
+                     model.openedReminder == day ? "这天的记录已清空" : "写点什么…  ⏎ 开始编辑，自动保存")
                     .font(.system(size: 13)).foregroundStyle(T.mute)
                     .padding(.horizontal, 11).padding(.vertical, 7).allowsHitTesting(false)
             }
@@ -621,11 +633,12 @@ struct OverlayScrollers: NSViewRepresentable {
 }
 
 struct FooterBar: View {
+    @ObservedObject var reminders: Reminders
     @ObservedObject var model: AppModel
     @ObservedObject var updates = Updates.shared
     var body: some View {
         Group {
-            if model.welcome && model.localIssue == nil {
+            if model.welcome && model.localIssue == nil && reminders.issue == nil {
                 HStack(spacing: 6) {
                     Image(systemName: "menubar.arrow.up.rectangle").font(.system(size: 11.5)).foregroundStyle(T.red)
                     Text(welcomeText).font(.system(size: 10.5)).foregroundStyle(T.ink2).lineLimit(1).minimumScaleFactor(0.8)
@@ -637,7 +650,11 @@ struct FooterBar: View {
                     TextButton(title: "全部记录") { model.overlay = .notes }.disabled(!model.notesAvailable)
                     Spacer()
                     if let issue = model.localIssue {
-                        TextButton(title: issue.rawValue + " · 重试", color: T.red, size: 10.5) { model.retryNotes() }
+                        TextButton(title: model.pendingReminder == nil ? issue.rawValue + " · 重试" :
+                                   (model.needsSave ? "重试保存并查看备忘" : "重试读取并查看备忘"), color: T.red, size: 10.5) { model.retryNotes() }
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    } else if let issue = reminders.issue {
+                        TextButton(title: issue + " · 重试", color: T.red, size: 10.5) { reminders.retry() }
                             .lineLimit(1).minimumScaleFactor(0.8)
                     } else if let v = updates.available {
                         TextButton(title: "新版本 \(v) 可更新", color: T.red, size: 11) { updates.checkNow() }
@@ -956,6 +973,15 @@ struct SettingsOverlay: View {
     @ObservedObject var model: AppModel
     @ObservedObject var updates = Updates.shared
     var body: some View {
+        ScrollViewReader { proxy in
+            settings.onAppear {
+                model.reminders.refresh()
+                if model.reminderSettings { proxy.scrollTo(ReminderSettings.anchor, anchor: .center) }
+            }
+        }
+    }
+
+    private var settings: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
                 group {
@@ -1013,6 +1039,9 @@ struct SettingsOverlay: View {
                     sep
                     toggle("同步到 iCloud 云盘", model.syncStatus.isEmpty ? "多台 Mac 共用记录，按天合并，较新的修改优先" : model.syncStatus,
                            Binding(get: { model.icloud }, set: { model.setICloud($0) }))
+                    sep
+                    ReminderSettings(reminders: model.reminders, unavailable: !model.notesAvailable)
+                        .id(ReminderSettings.anchor)
                     sep
                     toggle("登录时自动打开", "", Binding(get: { model.launchAtLogin }, set: { model.toggleLaunchAtLogin($0) }))
                     sep

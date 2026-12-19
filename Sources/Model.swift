@@ -27,6 +27,14 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
 
 final class AppModel: ObservableObject {
     let engine = LunarEngine()
+    let reminders: Reminders
+    private var editedText = Set<String>()
+    private var mergedChanges = false
+    func hasPendingText(_ key: String) -> Bool { editedText.contains(key) }
+    @Published var reminderSettings = false
+    @Published private(set) var pendingReminder: YMD?
+    @Published private(set) var openedReminder: YMD?
+    @Published private(set) var readTick = 0
     let localURL = AppModel.notesURL          // captured at init (self-tests run two models side by side)
     let cloudFile = AppModel.cloudURL
 
@@ -35,7 +43,9 @@ final class AppModel: ObservableObject {
     @Published var viewM: Int
     @Published var selected: YMD
     @Published var rangeEnd: YMD? = nil
-    @Published var overlay: Overlay = .none
+    @Published var overlay: Overlay = .none {
+        didSet { if overlay != .settings && reminderSettings { reminderSettings = false } }
+    }
     @Published var today: YMD = .today
     @Published private(set) var notes: [String: Note] = [:]
     enum LocalIssue: String {
@@ -107,6 +117,7 @@ final class AppModel: ObservableObject {
         let t = YMD.today
         viewY = t.y; viewM = t.m; selected = t
         let ud = Self.defaults
+        reminders = Reminders(defaults: ud)
         theme = ud.string(forKey: "theme") ?? "auto"
         paletteID = ud.string(forKey: "palette") ?? "xuan"
         T.palette = Palette.named(ud.string(forKey: "palette") ?? "xuan")
@@ -156,6 +167,9 @@ final class AppModel: ObservableObject {
     func go(years n: Int) { viewY = min(YMD.range.upperBound, max(YMD.range.lowerBound, viewY + n)) }
     func select(_ d: YMD, shift: Bool = false) {
         guard d.isValid else { return }
+        if pendingReminder != nil { pendingReminder = nil }
+        if openedReminder != nil { openedReminder = nil }
+        if reminders.hint != nil && d != selected { reminders.dismissHint() }
         if shift { rangeEnd = (d == selected) ? nil : d }
         else { selected = d; rangeEnd = nil }
         if d.y != viewY || d.m != viewM { viewY = d.y; viewM = d.m }
@@ -181,7 +195,7 @@ final class AppModel: ObservableObject {
 
     func refreshDay() {
         let t = YMD.today
-        if t != today { today = t; objectWillChange.send(); onMenuChange?() }
+        if t != today { today = t; objectWillChange.send(); onMenuChange?(); reminders.refresh() }
     }
 
     // MARK: notes
@@ -196,6 +210,7 @@ final class AppModel: ObservableObject {
         if let text { n.t = text }
         if let color { n.c = color }
         guard n != previous else { return }
+        if previous.t != n.t { editedText.insert(key) }
         n.u = Date().timeIntervalSince1970
         needsSave = true
         notes[key] = n
@@ -209,12 +224,16 @@ final class AppModel: ObservableObject {
 
     private func loadNotes() {
         do {
-            guard let data = try readLocal() else { return }
+            guard let data = try readLocal() else {
+                if localIssue == nil { reminders.committed([:]) }
+                return
+            }
             let file = try JSONDecoder().decode(NotesFile.self, from: data)
             guard (file.v ?? 0) <= NotesFile.version else { localIssue = .newer; return }
             savedData = data
             notes = Self.sanitize(file.notes)
             localIssue = nil
+            reminders.committed(notes)
         } catch is DecodingError {
             localIssue = .corrupt
         } catch {
@@ -227,8 +246,21 @@ final class AppModel: ObservableObject {
         return notesAvailable
     }
 
+    func openReminder(_ day: YMD) {
+        guard day.isValid else { return }
+        pendingReminder = day
+        overlay = .none
+        retryNotes()
+    }
+
     func retryNotes() {
         guard ensureLoaded(), savePending() else { return }
+        if let target = pendingReminder {
+            pendingReminder = nil
+            jump(to: target)
+            openedReminder = target
+            readTick += 1
+        }
         cloudSync()
     }
 
@@ -281,7 +313,7 @@ final class AppModel: ObservableObject {
         return Note(t: t, c: a.c != 0 ? a.c : b.c, u: Date().timeIntervalSince1970)
     }
     /// One gate for autosave, import, cloud merges, hide and quit. A failed write keeps its dirty flag.
-    private func persist(_ candidate: [String: Note]) throws {
+    private func persist(_ candidate: [String: Note], edits: Set<String>? = nil) throws {
         guard notesAvailable, let data = Self.encode(candidate) else { throw CocoaError(.fileWriteUnknown) }
         guard try readLocal() == savedData else { throw CocoaError(.fileWriteFileExists) }
         try data.write(to: localURL, options: .atomic)
@@ -290,12 +322,15 @@ final class AppModel: ObservableObject {
         saveWork = nil
         needsSave = false
         if localIssue != nil { localIssue = nil }
+        reminders.committed(candidate, edits: edits)
+        editedText.removeAll()
+        mergedChanges = false
     }
 
     private func savePending(push: Bool = true) -> Bool {
         guard needsSave else { return true }
         do {
-            try persist(notes)
+            try persist(notes, edits: mergedChanges ? nil : editedText)
             if icloud && push { localGen += 1 }
             return true
         } catch CocoaError.fileWriteFileExists {
@@ -402,6 +437,7 @@ final class AppModel: ObservableObject {
         if merged != notes {
             needsSave = true
             notes = merged
+            mergedChanges = true
             guard savePending(push: merged != r.notes) else { return false }
         }
         if let e = r.error { syncStatus = e; return false }       // cloudSeen/syncedGen untouched → retried on the next tick

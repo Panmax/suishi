@@ -3,6 +3,7 @@ import SwiftUI
 import Carbon.HIToolbox
 import Combine
 import UniformTypeIdentifiers
+import UserNotifications
 
 /// Opt-in debug log: `defaults write app.suishi.calendar debug -bool true` → ~/Library/Logs/Suishi/debug.log
 func dlog(_ s: @autoclosure () -> String) {
@@ -20,7 +21,7 @@ final class SuishiPanel: NSPanel {
     override var canBecomeMain: Bool { true }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     static weak var shared: AppDelegate?
     let model = AppModel()
     var statusItem: NSStatusItem!
@@ -34,8 +35,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var hideGen = 0               // which fade a completion handler belongs to
     var outsideMonitor: Any?
 
-    func applicationDidFinishLaunching(_ n: Notification) {
+    private var launchReminder: YMD?
+
+    func applicationWillFinishLaunching(_ n: Notification) {
         AppDelegate.shared = self
+        UNUserNotificationCenter.current().delegate = self
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let id = notification.request.identifier, body = notification.request.content.body
+        DispatchQueue.main.async {
+            let show = AppDelegate.shared?.model.reminders.mayPresent(id, body: body) == true
+            done(show ? [.banner, .list] : [])
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let day = Reminder.day(response.notification.request.identifier) else { done(); return }
+        DispatchQueue.main.async {
+            if let app = AppDelegate.shared {
+                if app.panel == nil { app.launchReminder = day }
+                else { app.showPanel(reminder: day) }
+            }
+            done()
+        }
+    }
+
+    func applicationDidBecomeActive(_ n: Notification) { model.reminders.checkPermission() }
+
+    func applicationDidFinishLaunching(_ n: Notification) {
         model.applyTheme()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -101,9 +132,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.model.holidaySync.check(force: false) }
 
         // day rollover / wake from sleep
-        Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.model.refreshDay() }
+        Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            self?.model.refreshDay()
+            self?.model.reminders.checkTime()
+        }
         NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in self?.model.refreshDay() }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.model.refreshDay() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.model.refreshDay()
+            self?.model.reminders.refresh()
+        }
+
+        model.reminders.connect(MacReminderCenter(center: .current()))
+        for name in [Notification.Name.NSSystemTimeZoneDidChange, Notification.Name.NSSystemClockDidChange] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.model.refreshDay()
+                self?.model.reminders.refresh()
+            }
+        }
+        if let day = launchReminder {
+            launchReminder = nil
+            showPanel(reminder: day)
+        }
 
         // A menu-bar app has no window, so on first run open the panel under the icon; otherwise people
         // launch it, see nothing happen and assume it is broken. (Delay: the status item needs a window first.)
@@ -130,7 +179,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if model.flushOnQuit() { return .terminateNow }
+        if model.flushOnQuit() {
+            // A last keystroke may have just been persisted. Let its add/cancel finish,
+            // without ever hanging quit on an unresponsive notification service.
+            guard model.reminders.busy else { return .terminateNow }
+            Task { @MainActor in
+                let deadline = ProcessInfo.processInfo.systemUptime + 1.5
+                while self.model.reminders.busy && ProcessInfo.processInfo.systemUptime < deadline {
+                    try? await Task.sleep(nanoseconds: 20_000_000)
+                }
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        }
         keepOpen = true
         defer { keepOpen = false }
         let alert = NSAlert()
@@ -219,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         else { showPanel() }
     }
 
-    func showPanel() {
+    func showPanel(reminder: YMD? = nil) {
         presented = true
         // Cancel an in-flight fade before showing the panel again.
         if hiding {
@@ -228,11 +289,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.alphaValue = 1
             panel.ignoresMouseEvents = false
         }
-        let restoringDraft = model.needsSave
+        let restoringDraft = model.needsSave || model.pendingReminder != nil
         model.refreshDay()
-        model.retryNotes()
+        if let reminder {
+            if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() { editor.unmarkText() }
+            panel.makeFirstResponder(nil)
+            model.dismissWelcome()
+            model.openReminder(reminder)
+        } else { model.retryNotes() }
         if !panel.isVisible { model.shownAt = Date() }
-        if !restoringDraft && !panel.isVisible && model.rangeEnd == nil && model.overlay == .none {
+        if reminder == nil && !restoringDraft && !panel.isVisible && model.rangeEnd == nil && model.overlay == .none {
             // reopening jumps back to today, like the system clock calendar
             if model.selected != model.today || model.viewY != model.today.y || model.viewM != model.today.m { model.goToday() }
         }
@@ -242,10 +308,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
         blurSoon()
         dlog("show key=\(panel.isKeyWindow) active=\(NSApp.isActive)")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in dlog("show+0.3 key=\(self?.panel.isKeyWindow ?? false) active=\(NSApp.isActive) fr=\(String(describing: self?.panel.firstResponder))") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in dlog("show+0.3 key=\(self?.panel.isKeyWindow ?? false) active=\(NSApp.isActive)") }
         if outsideMonitor == nil {
             outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                guard let self, !self.keepOpen else { return }
+                guard let self, !self.keepOpen, !self.model.reminders.asking else { return }
                 self.hidePanel()
             }
         }
@@ -310,7 +376,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidResignKey(_ n: Notification) {
         dlog("resignKey keepOpen=\(keepOpen)")
-        if !keepOpen { hidePanel() }
+        if !keepOpen && !model.reminders.asking { hidePanel() }
     }
 
     // MARK: keyboard
@@ -323,7 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func handleKey(_ e: NSEvent) -> Bool {
-        dlog("key code=\(e.keyCode) chars=\(e.charactersIgnoringModifiers ?? "") fr=\(String(describing: panel.firstResponder))")
+        // Do not log keystrokes or the text view while editing private notes.
         let editing = panel.firstResponder is NSTextView
         // composing with an input method (pinyin…): every key, Esc included, belongs to the IME
         if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }
@@ -429,9 +495,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 
 let app = NSApplication.shared
+#if REMINDER_TESTS
+MainActor.assumeIsolated { ReminderTests.run() }
+#else
 if CommandLine.arguments.contains("--snapshot") { Snapshot.run(CommandLine.arguments) }
 if CommandLine.arguments.contains("--selftest-sync") { SyncSelfTest.run() }
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
+#endif

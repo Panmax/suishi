@@ -12,6 +12,7 @@
 ./install.sh                  # 构建并安装到 ~/Applications，然后启动
 ARCHS="arm64 x86_64" ./build.sh   # universal 版本
 node --test Tests/*.test.mjs  # 农历 / 节气 / 假期测试
+bash Tests/run-reminders.sh    # 隔离的本机提醒测试，不会发送通知
 ./snapshots.sh                # 离屏渲染截图到 docs/screenshots（不会动你的真实数据）
 ```
 
@@ -22,6 +23,7 @@ node --test Tests/*.test.mjs  # 农历 / 节气 / 假期测试
 | `Sources/main.swift` | 菜单栏图标、弹出面板、全局快捷键、键盘 |
 | `Sources/Views.swift` | SwiftUI 界面 |
 | `Sources/Model.swift` | 状态、设置、记录存储与 iCloud 云盘同步、节假日在线同步 |
+| `Sources/Reminders.swift`、`Sources/ReminderViews.swift` | 设备本地提醒、系统队列核对与设置 |
 | `Sources/Updater.swift` | 自动更新（[Sparkle](https://sparkle-project.org) 2，由 `build.sh` 下载固定版本并校验） |
 | `Sources/Engine.swift` | 通过 JavaScriptCore 调用日历逻辑 |
 | `Sources/Snapshot.swift` | 离屏截图（自测 / 文档） |
