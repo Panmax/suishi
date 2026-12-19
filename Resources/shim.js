@@ -46,17 +46,15 @@ var SUISHI = (function () {
   function hasData(y) { return !!overrides[y] || HolidayUtil.getHolidays(y).length > 0; }
   function coverage() { var y = 2001; while (hasData(y + 1)) y++; return y; }
 
-  function info(y, m, d) {
-    var k = key(y, m, d);
-    if (cache[k]) return cache[k];
-    if (cacheSize >= CACHE_MAX) { cache = {}; cacheSize = 0; }
-    var lunar = Solar.fromYmd(y, m, d).getLunar();
-    var lm = lunar.getMonth(), ld = lunar.getDay(), leap = lm < 0;
+  // Negative lunar months are leap months and never match a regular festival.
+  function festivals(y, m, d, lm, ld) {
     var fest = [];
-    if (!leap && LUNAR_FEST[lm + '-' + ld]) fest.push({ n: LUNAR_FEST[lm + '-' + ld], main: true });
-    if (!leap && lm === 12) {
-      var nx = lunar.next(1);
-      if (nx.getMonth() === 1 && nx.getDay() === 1) fest.push({ n: '除夕', main: true });
+    if (LUNAR_FEST[lm + '-' + ld]) fest.push({ n: LUNAR_FEST[lm + '-' + ld], main: true });
+    if (lm === 12) {
+      if (ld >= 29) {
+        var nx = Solar.fromYmd(y, m, d).next(1).getLunar();
+        if (nx.getMonth() === 1 && nx.getDay() === 1) fest.push({ n: '除夕', main: true });
+      }
       if ((opts.xiaonian === 'north' && ld === 23) || (opts.xiaonian === 'south' && ld === 24)) fest.push({ n: '小年', main: true });
     }
     var sk = m + '-' + d;
@@ -65,7 +63,16 @@ var SUISHI = (function () {
     if (m === 5 && d === nthWeekday(y, 5, 0, 2)) fest.push({ n: '母亲节' });
     if (m === 6 && d === nthWeekday(y, 6, 0, 3)) fest.push({ n: '父亲节' });
     if (m === 11 && d === nthWeekday(y, 11, 4, 4)) fest.push({ n: '感恩节' });
-    fest = fest.filter(function (f) { return opts.intl || !INTL[f.n]; });
+    return fest.filter(function (f) { return opts.intl || !INTL[f.n]; });
+  }
+
+  function info(y, m, d) {
+    var k = key(y, m, d);
+    if (cache[k]) return cache[k];
+    if (cacheSize >= CACHE_MAX) { cache = {}; cacheSize = 0; }
+    var lunar = Solar.fromYmd(y, m, d).getLunar();
+    var lm = lunar.getMonth(), ld = lunar.getDay(), leap = lm < 0;
+    var fest = festivals(y, m, d, lm, ld);
     var h = getHol(y, m, d);
     var r = {
       leap: leap, lm: lm, ld: ld, fest: fest, jq: lunar.getJieQi(),
@@ -211,10 +218,23 @@ var SUISHI = (function () {
     yearEvents: function (y) {
       var fest = [], terms = [], months = [];
       if (!(y >= 1901 && y <= 2099)) return JSON.stringify({ gz: '', fest: fest, terms: terms, months: months });
+      // Reuse the library's month boundaries and term table instead of building 365 full day objects.
+      var L = Solar.fromYmd(y, 7, 1).getLunar(), table = L.getJieQiTable(), termsByDate = {};
+      Object.keys(table).forEach(function (name) {
+        var date = table[name];
+        // The table starts with last December. The second winter solstice has a distinct key.
+        if (date.getYear() === y) termsByDate[date.toYmd()] = name === 'DONG_ZHI' ? '冬至' : name;
+      });
+      var lunarMonths = LunarYear.fromYear(y).getMonths(), index = 0;
+      // getFirstJulianDay uses noon as the day boundary, fromYmd gives midnight.
+      var jd = Math.floor(Solar.fromYmd(y, 1, 1).getJulianDay() + 0.5);
       for (var m = 1; m <= 12; m++) {
         var offName = '', mainName = '';
-        for (var d = 1, n = daysIn(y, m); d <= n; d++) {
-          var it = info(y, m, d), wd = WEEK[weekday(y, m, d)];
+        for (var d = 1, n = daysIn(y, m); d <= n; d++, jd++) {
+          while (lunarMonths[index + 1] && lunarMonths[index + 1].getFirstJulianDay() <= jd) index++;
+          var month = lunarMonths[index], ld = jd - month.getFirstJulianDay() + 1;
+          var it = { fest: festivals(y, m, d, month.getMonth(), ld), hol: getHol(y, m, d), jq: termsByDate[key(y, m, d)] };
+          var wd = WEEK[weekday(y, m, d)];
           if (it.hol && !it.hol.work && !offName) offName = it.hol.name.replace(/节$/, '') === '元旦' ? '元旦' : it.hol.name;
           if (!mainName) it.fest.forEach(function (f) { if (f.main && !mainName) mainName = f.n; });
           var dayOff = !!(it.hol && !it.hol.work);
@@ -230,7 +250,6 @@ var SUISHI = (function () {
         }
         months.push(offName ? { t: offName, off: true } : { t: mainName || (m === 12 ? '冬至' : ''), off: false });
       }
-      var L = Solar.fromYmd(y, 7, 1).getLunar();
       return JSON.stringify({ gz: L.getYearInGanZhi() + L.getYearShengXiao() + '年', fest: fest, terms: terms, months: months });
     },
 

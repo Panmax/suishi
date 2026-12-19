@@ -5,12 +5,12 @@ import Combine
 import UniformTypeIdentifiers
 
 /// Opt-in debug log: `defaults write app.suishi.calendar debug -bool true` → ~/Library/Logs/Suishi/debug.log
-func dlog(_ s: String) {
+func dlog(_ s: @autoclosure () -> String) {
     guard UserDefaults.standard.bool(forKey: "debug") else { return }
     let dir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/Suishi", isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let url = dir.appendingPathComponent("debug.log")
-    let line = Data("\(Date().timeIntervalSince1970) \(s)\n".utf8)
+    let line = Data("\(Date().timeIntervalSince1970) \(s())\n".utf8)
     if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(line); try? h.close() }
     else { try? line.write(to: url) }
 }
@@ -28,7 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var hotKeyRef: EventHotKeyRef?
     var keepOpen = false          // true while a save/open dialog is up
     var bag = Set<AnyCancellable>()
-    var lastHide = Date.distantPast
+    private var presented = false
+    private var closingClick = false
     var hiding = false            // fading out; ordered out when the fade completes
     var hideGen = 0               // which fade a completion handler belongs to
     var outsideMonitor: Any?
@@ -42,6 +43,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             b.target = self
             b.action = #selector(statusClicked(_:))
             b.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            // The panel can resign key between a status click's down and up. Only consume that same click.
+            NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self, weak b] event in
+                guard let self, let b, let window = b.window, event.window === window else { return event }
+                self.closingClick = self.panel.isVisible && !self.hiding
+                return event
+            }
         }
         model.onMenuChange = { [weak self] in self?.updateStatusItem() }
         model.onHotkeyChange = { [weak self] in self?.registerHotkey() }
@@ -62,22 +69,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.hidesOnDeactivate = false
         panel.delegate = self
         let host = NSHostingView(rootView: RootView(model: model))
+        host.sizingOptions = []    // window and content size are both controlled by the saved panel size
         host.frame = NSRect(x: 0, y: 0, width: model.panelW, height: model.panelH)
         host.autoresizingMask = [.width, .height]
         panel.contentView = host
 
         installKeyMonitor()
         registerHotkey()
-        Updates.shared.isPanelVisible = { [weak self] in self?.panel.isVisible ?? false }
+        Updates.shared.isPanelVisible = { [weak self] in
+            guard let self else { return true }
+            return self.panel.isVisible || self.model.needsSave
+        }
         Updates.shared.start()
         // live resize: keep the top-left corner where it is while dragging
-        model.$panelW.combineLatest(model.$panelH).dropFirst().removeDuplicates { $0 == $1 }.sink { [weak self] w, h in
-            guard let self, self.panel.isVisible else { return }
-            let w = min(w, self.model.screenLimit.width), h = min(h, self.model.screenLimit.height)
-            let f = self.panel.frame
-            self.panel.setFrame(NSRect(x: f.minX, y: f.maxY - h, width: w, height: h), display: true)
-            self.panel.invalidateShadow()
-        }.store(in: &bag)
+        // @Published emits before the property changes. Layout only the latest complete size.
+        model.$panelW.combineLatest(model.$panelH).dropFirst().removeDuplicates { $0 == $1 }
+            .receive(on: DispatchQueue.main).sink { [weak self] w, h in
+                guard let self, self.panel.isVisible, self.model.panelW == w, self.model.panelH == h else { return }
+                let h = self.model.shownH, f = self.panel.frame
+                self.panel.setFrame(NSRect(x: f.minX, y: f.maxY - h, width: self.model.shownW, height: h), display: true)
+                self.panel.invalidateShadow()
+            }.store(in: &bag)
         model.$selected.removeDuplicates().dropFirst().sink { [weak self] _ in
             guard let self else { return }
             self.focusTickSeen = self.model.focusTick
@@ -95,7 +107,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // A menu-bar app has no window, so on first run open the panel under the icon; otherwise people
         // launch it, see nothing happen and assume it is broken. (Delay: the status item needs a window first.)
-        if model.welcome { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.showPanel() } }
+        if model.welcome {
+            DispatchQueue.main.async { [weak self] in self?.showWelcome() }
+        }
+    }
+
+    private func showWelcome(retries: Int = 12) {
+        guard model.welcome, !presented else { return }
+        if retries > 0, statusItem.button?.window?.screen == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.showWelcome(retries: retries - 1)
+            }
+            return
+        }
+        showPanel()
     }
 
     /// Opening the app again from Finder, Launchpad or Spotlight while it is running shows the panel.
@@ -104,7 +129,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
 
-    func applicationWillTerminate(_ n: Notification) { model.flushOnQuit() }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if model.flushOnQuit() { return .terminateNow }
+        keepOpen = true
+        defer { keepOpen = false }
+        let alert = NSAlert()
+        alert.messageText = "有记录未保存"
+        alert.informativeText = "退出会丢失未保存的修改。可以返回岁时重试，或先在设置中导出记录。"
+        alert.addButton(withTitle: "返回岁时")
+        alert.addButton(withTitle: "放弃修改并退出").hasDestructiveAction = true
+        alert.window.level = .popUpMenu + 1
+        if alert.runModal() == .alertSecondButtonReturn { return .terminateNow }
+        showPanel()
+        return .terminateCancel
+    }
 
     // MARK: status item
 
@@ -153,7 +191,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func statusClicked(_ sender: NSStatusBarButton) {
+        defer { closingClick = false }
         if NSApp.currentEvent?.type == .rightMouseUp { showMenu(); return }
+        if closingClick && (hiding || !panel.isVisible) { return }
         togglePanel()
     }
 
@@ -176,19 +216,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dlog("toggle visible=\(panel.isVisible)")
         model.dismissWelcome()          // they found the icon / shortcut: the first-run tip is done
         if panel.isVisible && !hiding { hidePanel() }
-        else if Date().timeIntervalSince(lastHide) > 0.25 { showPanel() }   // click on icon that just closed it
+        else { showPanel() }
     }
 
     func showPanel() {
-        // reopened mid-fade: take it back. Always restore, so a stray fade can never leave the panel transparent.
-        hiding = false
-        NSAnimationContext.runAnimationGroup { $0.duration = 0; panel.animator().alphaValue = 1 }
-        panel.alphaValue = 1
-        panel.ignoresMouseEvents = false
+        presented = true
+        // Cancel an in-flight fade before showing the panel again.
+        if hiding {
+            hiding = false
+            NSAnimationContext.runAnimationGroup { $0.duration = 0; panel.animator().alphaValue = 1 }
+            panel.alphaValue = 1
+            panel.ignoresMouseEvents = false
+        }
+        let restoringDraft = model.needsSave
         model.refreshDay()
-        model.cloudSync()
+        model.retryNotes()
         if !panel.isVisible { model.shownAt = Date() }
-        if !panel.isVisible && model.rangeEnd == nil && model.overlay == .none {
+        if !restoringDraft && !panel.isVisible && model.rangeEnd == nil && model.overlay == .none {
             // reopening jumps back to today, like the system clock calendar
             if model.selected != model.today || model.viewY != model.today.y || model.viewM != model.today.m { model.goToday() }
         }
@@ -196,8 +240,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         focusTickSeen = model.focusTick
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
-        panel.makeKey()
-        panel.invalidateShadow()
         blurSoon()
         dlog("show key=\(panel.isKeyWindow) active=\(NSApp.isActive)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in dlog("show+0.3 key=\(self?.panel.isKeyWindow ?? false) active=\(NSApp.isActive) fr=\(String(describing: self?.panel.firstResponder))") }
@@ -223,11 +265,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func hidePanel() {
         guard panel.isVisible, !hiding else { return }
         dlog("hide \(Thread.callStackSymbols.prefix(4).joined(separator: " | "))")
+        let wasOK = model.localIssue == nil
+        if !model.writeNotes() && wasOK { return }   // leave the first save error visible
         hiding = true
         hideGen += 1
         let gen = hideGen
-        lastHide = Date()
-        model.writeNotes()
         if let m = outsideMonitor { NSEvent.removeMonitor(m); outsideMonitor = nil }
         // short fade like the system's menu-bar popovers; clicks fall through to what is underneath
         panel.ignoresMouseEvents = true
@@ -262,7 +304,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var x = anchor.midX - W / 2
         x = min(max(x, vf.minX + 8), vf.maxX - W - 8)
         let y = max(vf.minY + 6, min(anchor.minY, vf.maxY) - H - 6)
-        panel.setFrame(NSRect(x: x, y: y, width: W, height: H), display: true)
+        let frame = NSRect(x: x, y: y, width: W, height: H)
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
 
     func windowDidResignKey(_ n: Notification) {
@@ -302,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if Int(e.keyCode) == kVK_Escape {
             if editing { panel.makeFirstResponder(nil); return true }
             if model.overlay != .none { model.overlay = .none; return true }
-            if model.rangeEnd != nil { model.rangeEnd = nil; return true }
+            if model.rangeEnd != nil { model.finishRange(); return true }
             hidePanel(); return true
         }
         if editing || model.overlay != .none { return false }
@@ -349,12 +392,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.activate()
         guard p.runModal() == .OK, let url = p.url else { return }
         do {
-            guard let data = model.exportData() else { throw CocoaError(.fileWriteUnknown) }
-            try data.write(to: url, options: .atomic)
+            try model.exportNotes(to: url)
         } catch {
             let a = NSAlert()
             a.messageText = "导出失败"
-            a.informativeText = error.localizedDescription
+            a.informativeText = (error as? CocoaError)?.code == .fileWriteFileExists
+                ? "请选择其他位置，避免覆盖正在使用的记录文件。" : error.localizedDescription
             a.window.level = .popUpMenu + 1
             a.runModal()
         }
@@ -366,10 +409,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         p.allowedContentTypes = [.json]
         p.level = .popUpMenu + 1
         NSApp.activate()
-        guard p.runModal() == .OK, let url = p.url, let data = try? Data(contentsOf: url) else { return }
-        let n = model.importData(data)
+        guard p.runModal() == .OK, let url = p.url else { return }
         let a = NSAlert()
-        a.messageText = n >= 0 ? "已导入 \(n) 条记录" : "文件格式不对"
+        do {
+            let n = model.importData(try Data(contentsOf: url))
+            switch AppModel.ImportError(rawValue: n) {
+            case .invalid: a.messageText = "文件格式不对"
+            case .newer: a.messageText = "记录版本较新，请升级岁时后再导入"
+            case .write: a.messageText = "导入失败，未写入本机记录。请检查文件和权限后重试。"
+            case nil: a.messageText = "已导入 \(n) 条记录"
+            }
+        } catch {
+            a.messageText = "无法读取导入文件"
+            a.informativeText = error.localizedDescription
+        }
         a.window.level = .popUpMenu + 1
         a.runModal()
     }

@@ -275,17 +275,20 @@ struct MonthGrid: View {
                     if model.weekNo {
                         Text("\(rows[r][0].week)").font(.system(size: 9)).monospacedDigit().foregroundStyle(T.mute.opacity(0.8)).frame(width: 16)
                     }
-                    ForEach(rows[r]) { c in
+                    // Keep the seven view slots in each row when the month changes.
+                    ForEach(rows[r].indices, id: \.self) { column in
+                        let c = rows[r][column]
                         let d = c.ymd
+                        let note = model.note(forKey: c.k)
                         DayCell(cell: c, height: model.cellHeight,
                                 isToday: d == model.today,
                                 isSel: d == model.selected || d == model.rangeEnd,
                                 inRange: r0 != nil && d >= r0! && d <= r1! && d != model.selected,
-                                note: model.note(d))
+                                note: note)
                             .onTapGesture { model.select(d, shift: NSEvent.modifierFlags.contains(.shift)) }
                             .help(c.tip)
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(c.m)月\(c.d)日 \(c.tip)\(model.note(d).map { $0.t.isEmpty ? " · 已标记" : " · 记录：" + $0.t } ?? "")")
+                            .accessibilityLabel("\(c.m)月\(c.d)日 \(c.tip)\(note.map { $0.t.isEmpty ? " · 已标记" : " · 记录：" + $0.t } ?? "")")
                             .accessibilityAddTraits(d == model.selected ? [.isButton, .isSelected] : .isButton)
                             .accessibilityAction { model.select(d) }
                     }
@@ -356,7 +359,7 @@ struct DayCell: View {
 struct DetailCard: View {
     @ObservedObject var model: AppModel
     /// Content continues below the visible part of the card. A Bool, so scrolling only re-renders the card
-    /// when it crosses the threshold (the day data comes from an uncached JS call).
+    /// when it crosses the threshold.
     @State private var more = false
     var body: some View {
         GeometryReader { outer in
@@ -442,10 +445,10 @@ struct DayView: View {
                 HStack {
                     Text("记录").font(.system(size: 11.5)).foregroundStyle(T.mute)
                     Spacer()
-                    MarkPicker(model: model, day: day)
+                    MarkPicker(model: model, day: day).disabled(!model.notesAvailable)
                 }
                 .padding(.bottom, 8)
-                NoteEditor(model: model, day: day).id(NoteEditor.anchorID)
+                NoteEditor(model: model, day: day).disabled(!model.notesAvailable).id(NoteEditor.anchorID)
 
                 if model.huangli {
                     DashedLine().padding(.top, 12).padding(.bottom, 10)
@@ -520,29 +523,28 @@ struct NoteEditor: View {
     @ObservedObject var model: AppModel
     let day: YMD
     @State private var text = ""
-    @State private var loaded = false
     @FocusState private var focused: Bool
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            TextEditor(text: $text)
+            TextEditor(text: Binding(get: { text }, set: { value in
+                text = value
+                model.setNote(day, text: value)
+            }))
                 .font(.system(size: 13))
                 .scrollContentBackground(.hidden)
                 .background(OverlayScrollers())
                 .padding(.horizontal, 6).padding(.vertical, 7)
                 .focused($focused)
             if text.isEmpty {
-                Text("写点什么…  ⏎ 开始编辑，自动保存")
+                Text(model.notesAvailable ? "写点什么…  ⏎ 开始编辑，自动保存" : "本机记录暂时无法读取")
                     .font(.system(size: 13)).foregroundStyle(T.mute)
                     .padding(.horizontal, 11).padding(.vertical, 7).allowsHitTesting(false)
             }
         }
         .frame(height: 84)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(T.work))
-        .onAppear { text = model.note(day)?.t ?? ""; loaded = true }
-        .onChange(of: text) { _, v in
-            if loaded && v != (model.note(day)?.t ?? "") { model.setNote(day, text: v) }
-        }
+        .onAppear { text = model.note(day)?.t ?? "" }
         .onReceive(model.$focusTick.dropFirst()) { _ in focused = true }
         .onChange(of: model.note(day)?.t ?? "") { _, v in if !focused && v != text { text = v } }   // edits from another Mac
     }
@@ -557,7 +559,7 @@ struct RangeView: View {
                 HStack {
                     Text("间隔计算").font(.system(size: 11.5)).foregroundStyle(T.ink2)
                     Spacer()
-                    TextButton(title: "完成", color: T.red) { model.rangeEnd = nil }
+                    TextButton(title: "完成", color: T.red) { model.finishRange() }
                 }
                 Text("\(r.a) → \(r.b)").font(T.serif(21, .bold)).padding(.top, 4)
                 Text(r.years).font(.system(size: 11.5)).foregroundStyle(T.ink2).padding(.top, 2)
@@ -623,7 +625,7 @@ struct FooterBar: View {
     @ObservedObject var updates = Updates.shared
     var body: some View {
         Group {
-            if model.welcome {
+            if model.welcome && model.localIssue == nil {
                 HStack(spacing: 6) {
                     Image(systemName: "menubar.arrow.up.rectangle").font(.system(size: 11.5)).foregroundStyle(T.red)
                     Text(welcomeText).font(.system(size: 10.5)).foregroundStyle(T.ink2).lineLimit(1).minimumScaleFactor(0.8)
@@ -632,9 +634,12 @@ struct FooterBar: View {
                 }
             } else {
                 HStack {
-                    TextButton(title: "全部记录") { model.overlay = .notes }
+                    TextButton(title: "全部记录") { model.overlay = .notes }.disabled(!model.notesAvailable)
                     Spacer()
-                    if let v = updates.available {
+                    if let issue = model.localIssue {
+                        TextButton(title: issue.rawValue + " · 重试", color: T.red, size: 10.5) { model.retryNotes() }
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    } else if let v = updates.available {
                         TextButton(title: "新版本 \(v) 可更新", color: T.red, size: 11) { updates.checkNow() }
                     } else {
                         Text("⇧ 点击另一天，计算间隔").font(.system(size: 10.5)).foregroundStyle(T.mute.opacity(0.85))
@@ -1041,12 +1046,15 @@ struct SettingsOverlay: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    wide("导出记录") { AppDelegate.shared?.exportNotes() }
-                    wide("导入记录") { AppDelegate.shared?.importNotes() }
+                    wide("导出记录") { AppDelegate.shared?.exportNotes() }.disabled(!model.notesAvailable)
+                    wide("导入记录") { AppDelegate.shared?.importNotes() }.disabled(!model.notesAvailable)
                     wide("数据文件夹") { NSWorkspace.shared.open(model.icloud ? AppModel.cloudDir : AppModel.dataDir) }
                 }
+                if let issue = model.localIssue {
+                    TextButton(title: issue.rawValue + " · 重试", color: T.red) { model.retryNotes() }
+                }
                 Text("""
-                \(model.icloud ? "记录同步于 iCloud 云盘 / 岁时" : "记录保存在本机")（\(model.visibleNotes.count) 条）
+                \(model.localIssue == nil ? (model.icloud ? "记录同步于 iCloud 云盘 / 岁时" : "记录保存在本机") + "（\(model.visibleNotes.count) 条）" : "本机记录异常，同步已暂停")
                 ← → 切换月份　⇧← → 切换年份　↑ ↓ 前后一周
                 ⌥← → 前后一天　T 回到今天　⏎ 写记录　esc 收起
                 ⇧+点击 计算间隔

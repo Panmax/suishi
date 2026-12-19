@@ -55,7 +55,8 @@ struct HolidayInfo: Decodable { let years: [Int]?; let coverage: Int; let update
 final class LunarEngine {
     private let ctx: JSContext
     private let api: JSValue
-    private var monthCache: [String: MonthData] = [:] { didSet { if monthCache.isEmpty { yearCache.removeAll() } } }
+    private var monthCache: [String: MonthData] = [:]
+    private var lastDay: (day: YMD, today: YMD, data: DayData)?
     private var yearCache: [Int: YearEvents] = [:]
 
     init() {
@@ -74,14 +75,20 @@ final class LunarEngine {
         do { return try JSONDecoder().decode(T.self, from: data) } catch { NSLog("Suishi decode \(fn): \(error)"); return nil }
     }
 
+    private func resetCaches() {
+        monthCache.removeAll()
+        yearCache.removeAll()
+        lastDay = nil
+    }
+
     func setOptions(intl: Bool, xiaonian: String) {
         let json = "{\"intl\":\(intl),\"xiaonian\":\"\(xiaonian)\"}"
         _ = api.invokeMethod("setOptions", withArguments: [json])
-        monthCache.removeAll()
+        resetCaches()
     }
     @discardableResult
     func setHolidayData(_ json: String) -> HolidayInfo? {
-        monthCache.removeAll()
+        resetCaches()
         return call("setHolidayData", [json])
     }
     func holidayCoverage() -> HolidayInfo? { call("coverage", []) }
@@ -99,7 +106,14 @@ final class LunarEngine {
         if let r { yearCache[y] = r }
         return r
     }
-    func day(_ d: YMD) -> DayData? { call("day", [d.y, d.m, d.d]) }
+    func day(_ d: YMD) -> DayData? {
+        // Browsing months or typing doesn't change the detail. Relative dates expire at midnight.
+        let today = YMD.today
+        if let lastDay, lastDay.day == d, lastDay.today == today { return lastDay.data }
+        let data: DayData? = call("day", [d.y, d.m, d.d])
+        if let data { lastDay = (d, today, data) }
+        return data
+    }
     func range(_ a: YMD, _ b: YMD) -> RangeData? { call("range", [a.y, a.m, a.d, b.y, b.m, b.d]) }
     func label(_ d: YMD) -> LabelData? { call("label", [d.y, d.m, d.d]) }
     func noteMeta(_ d: YMD) -> NoteMeta? { call("noteMeta", [d.y, d.m, d.d]) }

@@ -90,6 +90,141 @@ enum SyncSelfTest {
         check(AppModel.merge(["k": Note(t: "本机", c: 0, u: nil)], ["k": Note(t: "远端", c: 0, u: nil)])["k"]?.t.contains("本机") == true,
               "合并：两边都没有时间戳时不丢本机内容")
 
+        // Local file failures. Exercise the same entry points used on hide, quit and sync.
+        do {
+            let fm = FileManager.default
+            func mode(_ url: URL, _ bits: Int) throws {
+                try fm.setAttributes([.posixPermissions: bits], ofItemAtPath: url.path)
+            }
+            func read(_ model: AppModel) throws -> Data { try Data(contentsOf: model.localURL) }
+            let first = device("safety")
+            first.writeNotes()
+            check(!fm.fileExists(atPath: first.localURL.path), "空库只查看不创建文件")
+            first.setNote(d1, text: "原件", color: 2)
+            let initial = first.writeNotes()
+            let original = try read(first)
+            let identity = try fm.attributesOfItem(atPath: first.localURL.path)[.systemFileNumber] as? NSNumber
+            first.setNote(d1, text: "原件")
+            first.writeNotes()
+            first.flushOnQuit()
+            let current = try fm.attributesOfItem(atPath: first.localURL.path)[.systemFileNumber] as? NSNumber
+            check(initial && identity != nil && current == identity, "相同输入、收起、退出都不替换原文件")
+
+            try mode(first.localURL, 0)
+            let blocked = device("safety")
+            blocked.setNote(d2, text: "不可写")
+            blocked.writeNotes()
+            blocked.flushOnQuit()
+            try mode(first.localURL, 0o600)
+            blocked.flushOnQuit()
+            let untouched = try read(blocked)
+            check(!blocked.notesAvailable && untouched == original, "拒读时禁止编辑和覆盖，权限恢复也不空写")
+            blocked.setNote(d2, text: "恢复后", color: 1)
+            blocked.writeNotes()
+            let loaded = device("safety")
+            check(loaded.note(d1)?.t == "原件" && loaded.note(d2)?.t == "恢复后", "恢复后先重读再编辑，两条均可回读")
+
+            let bad = device("bad").localURL
+            for bytes in [Data("{".utf8), Data(#"{"v":3,"unknown":1,"notes":{}}"#.utf8)] {
+                try bytes.write(to: bad)
+                let m = device("bad")
+                m.icloud = true
+                m.syncNowBlocking()
+                m.setNote(d2, text: "不应写入")
+                let result = m.importData(original)
+                m.flushOnQuit()
+                let retained = try read(m)
+                check(!m.notesAvailable && result < 0 && retained == bytes, "损坏或新版文件不被同步、导入、退出覆盖")
+            }
+            let file = loaded.localURL, dir = file.deletingLastPathComponent()
+            let prior = try read(loaded)
+            try mode(dir, 0o555)
+            loaded.setNote(d3, text: "末字")
+            let failed = !loaded.writeNotes()
+            loaded.icloud = true
+            let incoming = Note(t: "远端", c: 2, u: Date().timeIntervalSince1970 + 1)
+            let accepted = loaded.applyExchange(.init(notes: [d3.key: incoming], error: nil), gen: 0)
+            loaded.icloud = false
+            check(!accepted && loaded.note(d3)?.t == "末字", "旧同步请求返回时不能替换本机未保存的草稿")
+            let count = loaded.importData(AppModel.encode([d4.key: Note(t: "导入", c: 3)])!)
+            let denied = try read(loaded)
+            let canQuit = loaded.flushOnQuit()
+            try mode(dir, 0o700)
+            check(failed && !canQuit && count < 0 && loaded.note(d4) == nil && denied == prior &&
+                  loaded.needsSave && loaded.localIssue == .write, "写入失败时导入不生效，保留已有编辑并拦住退出")
+            loaded.retryNotes()
+            check(loaded.localIssue == nil && !loaded.needsSave && device("safety").note(d3)?.t == "末字",
+                  "恢复写权限后重试，重启可回读")
+            loaded.setNote(d1, text: "", color: 0)
+            loaded.writeNotes()
+            check(device("safety").note(d1) == nil, "主动清空仍会保存")
+            try original.write(to: file, options: .atomic)
+            loaded.setNote(d4, text: "不应覆盖")
+            let saved = loaded.writeNotes()
+            let other = try read(loaded)
+            check(!saved && loaded.localIssue == .changed && other == original, "打开后原件被替换，保留外部修改")
+            do {
+                try loaded.exportNotes(to: file)
+                check(false, "导出不能覆盖原文件")
+            } catch CocoaError.fileWriteFileExists {
+                let retained = try read(loaded)
+                check(retained == original, "另存时拒绝覆盖当前记录文件")
+            }
+
+            // Pulling a cloud-only change must also survive failure of the local write.
+            AppModel.cloudRootOverride = tmp.appendingPathComponent("test-remote")
+            try fm.createDirectory(at: AppModel.cloudDir, withIntermediateDirectories: true)
+            let receiver = device("receiver")
+            let dst = receiver.localURL.deletingLastPathComponent()
+            try original.write(to: receiver.cloudFile)
+            receiver.icloud = true
+            try mode(dst, 0o555)
+            receiver.syncNowBlocking()
+            try mode(dst, 0o700)
+            check(receiver.needsSave && receiver.localIssue == .write && receiver.syncStatus.isEmpty &&
+                  receiver.note(d1)?.t == "原件", "同步合并写盘失败，保留待保存状态且不报成功")
+            receiver.syncNowBlocking()
+            check(!receiver.needsSave && receiver.localIssue == nil && device("receiver").note(d1)?.t == "原件",
+                  "合并失败后重试，云端内容在本机可回读")
+            let newer = Data(#"{"v":3,"notes":{}}"#.utf8)
+            let was = try read(receiver)
+            let rejected = receiver.importData(newer)
+            let now = try read(receiver)
+            check(rejected < 0 && was == now, "拒绝新版导入，保留原件")
+        } catch {
+            check(false, "本机文件故障测试未能完成 \(error)")
+        }
+
+        for (start, end) in [(YMD(2027, 1, 31), YMD(2027, 2, 14)),
+                             (YMD(2027, 2, 14), YMD(2027, 1, 31)),
+                             (YMD(2026, 12, 31), YMD(2027, 1, 1))] {
+            let m = device("range-" + start.key)
+            m.select(start)
+            m.select(end, shift: true)
+            m.finishRange()
+            m.setNote(m.selected, text: "起点")
+            m.writeNotes()
+            let reopened = device("range-" + start.key)
+            check(m.viewY == start.y && m.viewM == start.m && m.selected == start && m.rangeEnd == nil &&
+                  reopened.note(start)?.t == "起点" && reopened.note(end) == nil, "区间完成后显示并写入起点 " + start.key)
+        }
+
+        let calendar = device("day-cache")
+        let valentines = YMD(2027, 2, 14)
+        func showsHoliday() -> Bool {
+            calendar.engine.day(valentines)?.chips.contains { $0.t == "情人节" } == true &&
+            calendar.engine.yearEvents(2027)?.fest.contains { $0.n == "情人节" } == true
+        }
+        let enabled = showsHoliday()
+        calendar.intl = false
+        check(enabled && calendar.engine.day(valentines)?.chips.contains { $0.t == "情人节" } == false &&
+              calendar.engine.yearEvents(2027)?.fest.contains { $0.n == "情人节" } == false,
+              "同一天切换设置时，详情和跳转列表都刷新")
+        let replacement = #"{"years":{"2027":{"days":[{"date":"2027-02-14","name":"测试假期","off":true}]}}}"#
+        calendar.engine.setHolidayData(replacement)
+        check(calendar.engine.day(valentines)?.chips.contains { $0.t.contains("测试假期") } == true &&
+              calendar.engine.yearEvents(2027)?.months[1].t == "测试假期", "更新假期后详情和跳转列表都刷新")
+
         print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
         for s in suites { UserDefaults().removePersistentDomain(forName: s) }
         try? FileManager.default.removeItem(at: tmp)           // exit() skips defers — clean up explicitly

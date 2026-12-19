@@ -191,3 +191,37 @@ test('放假提示：早年无数据、未来未公布', () => {
   assert.match(day(1995, 3, 1).hol[0][0], /暂无 1995 年的放假数据/);
   assert.match(day(2099, 3, 1).hol[0][0], /2099 年放假安排尚未公布/);
 });
+
+test('跳转列表与逐日换算一致，包含闰月、冬至和支持范围首尾', () => {
+  for (const year of [1901, 2023, 2025, 2026, 2027, 2033, 2034, 2099]) {
+    const { terms, months, fest } = JSON.parse(S.yearEvents(year));
+    assert.equal(months.length, 12);
+    assert.equal(terms.length, 24);
+    assert.equal(terms.at(-1).n, '冬至');
+    for (const term of terms) {
+      const lunar = ctx.Solar.fromYmd(year, term.m, term.d).getLunar();
+      assert.equal(lunar.getJieQi(), term.n);
+    }
+    for (const [name, m, d] of [['春节', 1, 1], ['元宵节', 1, 15], ['端午节', 5, 5], ['中秋节', 8, 15]]) {
+      const matches = fest.filter(f => f.n === name);
+      assert.equal(matches.length, 1);
+      const l = ctx.Solar.fromYmd(year, matches[0].m, matches[0].d).getLunar();
+      assert.deepEqual([l.getMonth(), l.getDay()], [m, d]);
+    }
+    const eve = fest.find(f => f.n === '除夕');
+    const next = ctx.Solar.fromYmd(year, eve.m, eve.d).next(1).getLunar();
+    assert.deepEqual([next.getMonth(), next.getDay()], [1, 1]);
+  }
+});
+
+test('跳转列表切换小年与洋节时使用当前设置', () => {
+  try {
+    S.setOptions(JSON.stringify({ intl: false, xiaonian: 'south' }));
+    const { fest } = JSON.parse(S.yearEvents(2027));
+    assert.ok(!fest.some(f => f.n === '情人节'));
+    const day = fest.find(f => f.n === '小年');
+    assert.equal(ctx.Solar.fromYmd(2027, day.m, day.d).getLunar().getDay(), 24);
+  } finally {
+    reset();
+  }
+});
