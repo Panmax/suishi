@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 import UserNotifications
 
@@ -85,6 +86,80 @@ import UserNotifications
         observer.cancel()
         nav.select(tomorrow); nav.select(later, shift: true); nav.goToday()
         check(nav.rangeEnd == nil && nav.isAtToday, "回到今天仍结束跨日选择")
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 982)
+        check(!AppDelegate.isMenuAnchor(NSRect(x: 0, y: 0, width: 33, height: 24), on: screen, thickness: 24)
+              && !AppDelegate.isMenuAnchor(.zero, on: screen, thickness: 24), "忽略被挤出菜单栏后的无效位置")
+        check(AppDelegate.isMenuAnchor(NSRect(x: 978, y: 952, width: 33, height: 24), on: screen, thickness: 24),
+              "可见图标仍作为面板锚点")
+        let clockStart = ContinuousClock.now
+        func reopen(_ m: AppModel, _ delay: Duration, settings: Bool = false, reminder: YMD? = nil) {
+            m.panelDidHide(at: clockStart)
+            m.preparePanel(at: clockStart.advanced(by: delay), settings: settings, reminder: reminder)
+        }
+        check(nav.menuStyle == .icon && !nav.showInDock && nav.hotkey, "首次安装仅图标，开启快捷键，程序坞默认关闭")
+        check(AppModel().menuStyle == .icon, "新装第二次打开仍为仅图标")
+        AppModel.defaults.removeObject(forKey: "menuStyle")
+        check(AppModel().menuStyle == .iconLunar, "升级保留未显式写入的图标加农历")
+        AppModel.defaults.set("full", forKey: "menuStyle")
+        AppModel.defaults.set(true, forKey: "showInDock")
+        let customized = AppModel()
+        check(customized.menuStyle == .full && customized.showInDock, "已设菜单栏样式和程序坞偏好重启不变")
+        let event = NSAppleEventDescriptor(eventClass: kCoreEventClass, eventID: kAEOpenApplication,
+                                          targetDescriptor: nil, returnID: -1, transactionID: 0)
+        check(AppDelegate.isManualLaunch(event), "Finder 冷启动显示日历")
+        event.setParam(NSAppleEventDescriptor(enumCode: keyAELaunchedAsLogInItem), forKeyword: keyAEPropData)
+        check(!AppDelegate.isManualLaunch(event), "登录启动保持安静")
+        for page: Overlay in [.settings, .notes, .anniversaries, .picker, .anniversaryEditor] {
+            nav.select(tomorrow)
+            if page == .anniversaryEditor { nav.editAnniversary() } else { nav.overlay = page }
+            reopen(nav, .milliseconds(29999))
+            check(nav.overlay == page && nav.selected == tomorrow, "\(page) 短暂收起 29.999 秒保留现场")
+            reopen(nav, .seconds(30))
+            check(nav.isAtToday && nav.overlay == .none && nav.anniversaryDraft == nil, "\(page) 满 30 秒回首页")
+        }
+        nav.select(tomorrow); nav.select(later, shift: true)
+        reopen(nav, .seconds(2))
+        check(nav.rangeEnd == later && nav.selected == tomorrow, "短暂收起保留区间")
+        reopen(nav, .seconds(31))
+        check(nav.isAtToday, "长时间收起结束区间")
+        nav.go(months: strideMonths)
+        reopen(nav, .seconds(2))
+        check(!nav.isAtToday, "短暂离开保留正在查看的月份")
+        reopen(nav, .seconds(31))
+        check(nav.isAtToday, "翻月后长期离开回今天")
+        nav.overlay = .notes
+        reopen(nav, .seconds(31), settings: true)
+        check(nav.overlay == .settings, "主动打开设置不被超时覆盖")
+        nav.preparePanel(at: clockStart.advanced(by: .seconds(90)))
+        check(nav.overlay == .settings, "面板未收起就不计时")
+        reopen(nav, .seconds(31), reminder: later)
+        check(nav.selected == later && nav.openedReminder == later && nav.overlay == .none, "通知优先于超时")
+        nav.editAnniversary()
+        let draft = nav.anniversaryDraft!
+        draft.adjustment = .date
+        reopen(nav, .seconds(31))
+        check(nav.anniversaryDraft === draft && draft.adjustment == .date, "保留尚未确认的日期输入")
+        nav.closeOverlay()
+        check(nav.anniversaryDraft === draft && draft.adjustment == nil, "取消日期调整返回编辑页")
+        draft.error = "无法写入"
+        reopen(nav, .seconds(31))
+        check(nav.anniversaryDraft === draft && draft.error != nil, "保留纪念日保存错误")
+        draft.error = nil
+        draft.rule.name = "未保存的生日"
+        reopen(nav, .seconds(3600))
+        check(nav.anniversaryDraft === draft && draft.rule.name == "未保存的生日", "一小时后不丢草稿")
+        reopen(nav, .seconds(31), reminder: tomorrow)
+        check(nav.pendingReminder == tomorrow && nav.anniversaryDraft === draft, "编辑中暂存通知跳转")
+        nav.finishEditing()
+        check(nav.selected == tomorrow && nav.pendingReminder == nil, "结束编辑后再打开通知")
+        nav.editAnniversary()
+        reopen(nav, .seconds(3), reminder: later)
+        check(nav.selected == later && nav.anniversaryDraft == nil, "未改动的编辑页不挡通知")
+        let y = Anniversary(start: YMD(2024,2,29), name: "闰日")
+        check(y.frequency == "每年" && y.conversion == "农历 正月二十", "日期行公历转农历")
+        let lunar = Anniversary(start: YMD(2025,-6,8), lunar: true, unit: .month, interval: 2)
+        check(lunar.frequency == "每2个月" && lunar.conversion == "公历 2025年8月1日", "日期行农历闰月转公历")
+
         let authCenter = TestCenter(), authModel = device("auth", authCenter)
         let auth = authModel.reminders
         authCenter.failAuthorization = true
@@ -332,6 +407,9 @@ import UserNotifications
         recover.openReminder(later)
         wait(recover.reminders)
         check(recoverCenter.queue[id]?.content.body == "已存内容" && recover.needsSave, "写入失败不替换已排的原文")
+        reopen(recover, .seconds(31))
+        check(recover.needsSave && recover.selected == tomorrow && recover.pendingReminder == later,
+              "长期收起保留未写入备忘和通知目标")
         try! good.write(to: recover.localURL, options: .atomic)
         recover.retryNotes(); wait(recover.reminders)
         check(recoverCenter.queue[id]?.content.body == "新草稿" && recover.openedReminder == later &&

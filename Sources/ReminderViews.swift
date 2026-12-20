@@ -84,7 +84,7 @@ struct ReminderSettings: View {
                 }
                 Toggle("备忘当天提醒", isOn: Binding(get: { reminders.active }, set: {
                     if $0 { reminders.enable() } else { reminders.disable() }
-                })).labelsHidden().toggleStyle(SealToggle())
+                })).toggleStyle(SealToggle())
                     .disabled(reminders.asking || (reminders.enabled && reminders.permission == .denied))
             }
             if reminders.asking {
@@ -116,10 +116,9 @@ struct ReminderSettings: View {
                     HStack {
                         Text("通知内容").font(.system(size: 12))
                         Spacer()
-                        Picker("通知内容", selection: Binding(get: { reminders.showsText }, set: reminders.changePreview)) {
-                            Text("只提醒").tag(false)
-                            Text("原文首行").tag(true)
-                        }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                        PaperSegments(options: [(false, "只提醒"), (true, "原文首行")],
+                                      selection: Binding(get: { reminders.showsText }, set: reminders.changePreview))
+                            .frame(width: 152)
                     }
                     if reminders.showsText { hint("首行可能出现在锁屏或共享屏幕上。") }
                     if unavailable { hint("记录暂时无法读取，原提醒可能仍生效。") }

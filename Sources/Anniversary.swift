@@ -99,19 +99,28 @@ struct Anniversary: Codable, Equatable {
         if lunar { return start.d == 30 }
         return unit == .month ? start.d >= 29 : start.m == 2 && start.d == 29
     }
-    var description: String {
-        let n = interval == 1 ? "" : "\(interval)"
-        let md = lunar ? "农历" + start.lunarText : "公历\(start.m)月\(start.d)日"
+    var frequency: String {
+        let n = interval == 1 ? "" : String(interval)
         switch unit {
-        case .once: return "不重复 · " + md
-        case .year: return "每\(n)年 · " + md
-        case .month:
-            let day = lunar ? "农历" + CivilMonths.dayNames[start.d-1] : "公历\(start.d)日"
-            return (interval == 1 ? "每月" : "每\(n)个月") + " · " + day
-        case .week:
-            let w = ((calendar.ordinal(start) ?? 0) % 7)
-            return "每\(n)周 · 周" + String(Array("一二三四五六日")[w])
+        case .once: return "不重复"
+        case .year: return "每\(n)年"
+        case .month: return interval == 1 ? "每月" : "每\(n)个月"
+        case .week: return "每\(n)周"
         }
+    }
+
+    var description: String {
+        let label: String
+        switch unit {
+        case .once, .year:
+            label = lunar ? "农历" + start.lunarText : "公历\(start.m)月\(start.d)日"
+        case .month:
+            label = lunar ? "农历" + CivilMonths.dayNames[start.d-1] : "公历\(start.d)日"
+        case .week:
+            let w = (calendar.ordinal(start) ?? 0) % 7
+            label = "周" + String(Array("一二三四五六日")[w])
+        }
+        return frequency + " · " + label
     }
     struct Hit: Identifiable, Equatable {
         let day: YMD

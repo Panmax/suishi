@@ -32,7 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     let model = AppModel()
     var statusItem: NSStatusItem!
     var panel: SuishiPanel!
-    var hotKeyRef: EventHotKeyRef?
+    private var hotKeyRef: EventHotKeyRef?
+    private var hotKeyHandler: EventHandlerRef?
     var keepOpen = false          // true while a save/open dialog is up
     var bag = Set<AnyCancellable>()
     private var presented = false
@@ -91,10 +92,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         model.onMenuChange = { [weak self] in self?.updateStatusItem() }
         model.onHotkeyChange = { [weak self] in self?.registerHotkey() }
         updateStatusItem()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let b = self?.statusItem.button, let w = b.window else { return }
-            NSLog("Suishi status item frame=\(NSStringFromRect(w.frame)) visible=\(self?.statusItem.isVisible ?? false)")
-        }
 
         panel = SuishiPanel(calendarFrame: NSRect(x: 0, y: 0, width: model.panelW, height: model.panelH))
         panel.isOpaque = false
@@ -160,22 +157,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             showPanel(reminder: target.day, anniversary: target.anniversary)
         }
 
-        // A menu-bar app has no window, so on first run open the panel under the icon; otherwise people
-        // launch it, see nothing happen and assume it is broken. (Delay: the status item needs a window first.)
-        if model.welcome {
-            DispatchQueue.main.async { [weak self] in self?.showWelcome() }
+        // Keep login launches and background restarts quiet. A direct open from
+        // Spotlight or Finder must work even if the menu bar has no free space.
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        if model.welcome || Self.isManualLaunch(event) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.presented else { return }
+                self.showPanel()
+            }
         }
     }
 
-    private func showWelcome(retries: Int = 12) {
-        guard model.welcome, !presented else { return }
-        if retries > 0, statusItem.button?.window?.screen == nil {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                self?.showWelcome(retries: retries - 1)
-            }
-            return
+    static func isManualLaunch(_ event: NSAppleEventDescriptor?) -> Bool {
+        guard let event, event.eventID == kAEOpenApplication else { return false }
+        let source = event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
+        return ![keyAELaunchedAsLogInItem, keyAELaunchedAsServiceItem].contains {
+            source == $0 || event.paramDescriptor(forKeyword: $0) != nil
         }
-        showPanel()
     }
 
     /// Opening the app again from Finder, Launchpad or Spotlight while it is running shows the panel.
@@ -185,8 +183,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if let draft = model.anniversaryDraft, draft.dirty {
-            draft.confirmation = .discard
+        if let draft = model.anniversaryDraft, draft.dirty || draft.adjustment != nil {
+            if draft.adjustment == nil { draft.confirmation = .discard }
             showPanel()
             return .terminateCancel
         }
@@ -280,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         statusItem.menu = nil
     }
     @objc func openFromMenu() { showPanel() }
-    @objc func openSettings() { if model.anniversaryDraft == nil { model.overlay = .settings }; showPanel() }
+    @objc func openSettings() { showPanel(settings: true) }
 
     // MARK: panel
 
@@ -291,7 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         else { showPanel() }
     }
 
-    func showPanel(reminder: YMD? = nil, anniversary: Bool = false) {
+    func showPanel(reminder: YMD? = nil, anniversary: Bool = false, settings: Bool = false) {
         presented = true
         // Cancel an in-flight fade before showing the panel again.
         if hiding {
@@ -300,20 +298,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             panel.alphaValue = 1
             panel.ignoresMouseEvents = false
         }
-        let restoringDraft = model.needsSave || model.pendingReminder != nil
-        model.refreshDay()
-        if let reminder {
+        let wasHidden = !panel.isVisible
+        if wasHidden { model.shownAt = Date() }
+        if reminder != nil {
             if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() { editor.unmarkText() }
             panel.makeFirstResponder(nil)
-            model.dismissWelcome()
-            model.openReminder(reminder, anniversary: anniversary)
-        } else { model.retryNotes() }
-        if !panel.isVisible { model.shownAt = Date() }
-        if reminder == nil && !restoringDraft && !panel.isVisible && model.rangeEnd == nil && model.overlay == .none {
-            // reopening jumps back to today, like the system clock calendar
-            if model.selected != model.today || model.viewY != model.today.y || model.viewM != model.today.m { model.goToday() }
+        }
+        var transaction = Transaction()
+        transaction.disablesAnimations = wasHidden
+        let oldPage = model.overlay
+        withTransaction(transaction) {
+            model.preparePanel(settings: settings, reminder: reminder, anniversary: anniversary)
         }
         positionPanel()
+        if wasHidden && oldPage != model.overlay { panel.contentView?.layoutSubtreeIfNeeded() }
         focusTickSeen = model.focusTick
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
@@ -358,6 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             guard let self, self.hiding, self.hideGen == gen else { return }    // reopened (or hidden again) meanwhile
             self.hiding = false
             self.panel.orderOut(nil)
+            self.model.panelDidHide()
             self.panel.alphaValue = 1
             self.panel.ignoresMouseEvents = false
             // a downloaded update waits for the panel to close; give a quick re-open a moment first
@@ -365,16 +364,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         })
     }
 
+    // A hidden status item can have a window at (0, 0), even when isVisible is true.
+    static func isMenuAnchor(_ rect: NSRect, on screen: NSRect, thickness: CGFloat) -> Bool {
+        !rect.isEmpty && screen.contains(NSPoint(x: rect.midX, y: rect.midY)) &&
+            screen.maxY - rect.midY <= thickness + 8
+    }
+
     func positionPanel() {
-        var anchor: NSRect
+        let screens = NSScreen.screens
+        var anchor = NSRect.zero
         if let b = statusItem.button, let w = b.window {
             anchor = w.convertToScreen(b.convert(b.bounds, to: nil))
-        } else {
-            let s = NSScreen.main!.visibleFrame
-            anchor = NSRect(x: s.maxX - 200, y: s.maxY, width: 0, height: 0)
         }
-        let screen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) } ?? NSScreen.main!
+        let owner = screens.first { Self.isMenuAnchor(anchor, on: $0.frame, thickness: NSStatusBar.system.thickness) }
+        guard let screen = owner ?? screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         let vf = screen.visibleFrame
+        if owner == nil {
+            anchor = NSRect(x: vf.maxX, y: vf.maxY, width: 0, height: 0)
+        }
         let limit = CGSize(width: vf.width - 16, height: vf.height - 12)
         if model.screenLimit != limit { model.screenLimit = limit }      // content is laid out at the same size
         let W = model.shownW, H = model.shownH
@@ -443,19 +450,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     // MARK: hotkey ⌃⌥C
 
     func registerHotkey() {
-        if let r = hotKeyRef { UnregisterEventHotKey(r); hotKeyRef = nil }
-        guard model.hotkey else { return }
-        struct Once { static var installed = false }
-        if !Once.installed {
+        if let r = hotKeyRef {
+            guard UnregisterEventHotKey(r) == noErr else {
+                model.hotkeyFailed = true
+                return
+            }
+            hotKeyRef = nil
+        }
+        guard model.hotkey else { model.hotkeyFailed = false; return }
+        if hotKeyHandler == nil {
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-                DispatchQueue.main.async { AppDelegate.shared?.togglePanel() }
+            let status = InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+                DispatchQueue.main.async {
+                    guard let app = AppDelegate.shared, app.model.hotkey else { return }
+                    app.togglePanel()
+                }
                 return noErr
-            }, 1, &spec, nil, nil)
-            Once.installed = true
+            }, 1, &spec, nil, &hotKeyHandler)
+            guard status == noErr else { model.hotkeyFailed = true; return }
         }
         let id = EventHotKeyID(signature: OSType(0x5355_4953), id: 1)  // 'SUIS'
-        RegisterEventHotKey(UInt32(kVK_ANSI_C), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &hotKeyRef)
+        let status = RegisterEventHotKey(UInt32(kVK_ANSI_C), UInt32(controlKey | optionKey), id,
+                                        GetApplicationEventTarget(), 0, &hotKeyRef)
+        model.hotkeyFailed = status != noErr || hotKeyRef == nil
     }
 
     // MARK: export / import
@@ -540,6 +557,10 @@ if CommandLine.arguments.contains("--snapshot") { Snapshot.run(CommandLine.argum
 if CommandLine.arguments.contains("--selftest-sync") { SyncSelfTest.run() }
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+if delegate.model.showInDock {
+    delegate.model.setDockVisible(true)
+} else {
+    app.setActivationPolicy(.accessory)
+}
 app.run()
 #endif

@@ -17,7 +17,7 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .icon: return "图标"
+        case .icon: return "仅图标"
         case .iconLunar: return "图标 + 农历"
         case .dateLunar: return "日期 + 农历"
         case .full: return "日期 + 星期 + 农历"
@@ -37,6 +37,7 @@ final class AppModel: ObservableObject {
     }
     func closeOverlay() {
         if let draft = anniversaryDraft {
+            if draft.adjustment != nil { draft.adjustment = nil; return }
             if draft.dirty { draft.confirmation = .discard; return }
             finishEditing()
         } else { overlay = .none }
@@ -102,6 +103,21 @@ final class AppModel: ObservableObject {
     @Published var xiaonian: String { didSet { save("xiaonian", xiaonian); syncEngine() } }
     @Published var menuStyle: MenuBarStyle { didSet { save("menuStyle", menuStyle.rawValue); onMenuChange?() } }
     @Published var hotkey: Bool { didSet { save("hotkey", hotkey); onHotkeyChange?() } }
+    @Published var hotkeyFailed = false
+    @Published private(set) var showInDock: Bool
+    @Published var dockFailed = false
+
+    func setDockVisible(_ visible: Bool) {
+        guard NSApp.setActivationPolicy(visible ? .regular : .accessory) else {
+            showInDock = NSApp.activationPolicy() == .regular
+            dockFailed = true
+            return
+        }
+        dockFailed = false
+        showInDock = visible
+        save("showInDock", visible)
+    }
+
     /// First run: the panel opens by itself once and the footer says where the app lives.
     @Published var welcome: Bool
     @Published var icloud: Bool = false
@@ -156,7 +172,13 @@ final class AppModel: ObservableObject {
         huangli = ud.object(forKey: "huangli") as? Bool ?? true
         intl = ud.object(forKey: "intl") as? Bool ?? true
         xiaonian = ud.string(forKey: "xiaonian") ?? "north"
-        menuStyle = MenuBarStyle(rawValue: ud.string(forKey: "menuStyle") ?? "") ?? .iconLunar
+        // Older releases never persisted their default. Pin the new default before
+        // setting panelPresetsMigrated so it survives every subsequent launch.
+        let returning = ud.bool(forKey: "panelPresetsMigrated") || ud.bool(forKey: "welcomed")
+        let style = MenuBarStyle(rawValue: ud.string(forKey: "menuStyle") ?? "") ?? (returning ? .iconLunar : .icon)
+        menuStyle = style
+        if !returning { ud.set(style.rawValue, forKey: "menuStyle") }
+        showInDock = ud.bool(forKey: "showInDock")
         hotkey = ud.object(forKey: "hotkey") as? Bool ?? true
         welcome = !ud.bool(forKey: "welcomed")
         loadNotes()
@@ -197,6 +219,32 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: navigation
+    private var hiddenAt: ContinuousClock.Instant?
+
+    func panelDidHide(at now: ContinuousClock.Instant = .now) { hiddenAt = now }
+
+    // Only count time actually hidden. ContinuousClock includes system sleep.
+    func preparePanel(at now: ContinuousClock.Instant = .now, settings: Bool = false,
+                      reminder: YMD? = nil, anniversary: Bool = false) {
+        let expired = hiddenAt.map { $0.duration(to: now) >= .seconds(30) } ?? false
+        hiddenAt = nil
+        refreshDay()
+        if let reminder {
+            dismissWelcome()
+            openReminder(reminder, anniversary: anniversary)
+            return
+        }
+        let restoring = needsSave || pendingReminder != nil
+        retryNotes()
+        guard !restoring, anniversaryDraft?.protectOnReopen != true else { return }
+        if settings || expired {
+            if anniversaryDraft != nil { anniversaryDraft = nil }
+            let destination: Overlay = settings ? .settings : .none
+            if overlay != destination { overlay = destination }
+            if !settings && (!isAtToday || openedReminder != nil) { select(today) }
+        }
+    }
+
     func go(months n: Int) {
         var y = viewY, m = viewM + n
         while m < 1 { m += 12; y -= 1 }
@@ -295,7 +343,8 @@ final class AppModel: ObservableObject {
         guard day.isValid else { return }
         pendingReminder = day
         pendingAnniversary = anniversary
-        guard anniversaryDraft == nil else { return }
+        guard anniversaryDraft?.protectOnReopen != true else { return }
+        if anniversaryDraft != nil { anniversaryDraft = nil }
         overlay = .none
         retryNotes()
     }

@@ -8,7 +8,8 @@ final class AnniversaryDraft: ObservableObject {
     private let initialLead: Int
     @Published var rule: Anniversary
     @Published var lead: Int
-    @Published var yearText: String
+    enum Adjustment { case date, period }
+    @Published var adjustment: Adjustment?
     @Published var confirmation: Confirmation?
     @Published var error: String?
 
@@ -21,17 +22,16 @@ final class AnniversaryDraft: ObservableObject {
         initialLead = n
         rule = r
         lead = n
-        yearText = String(r.start.y)
     }
 
-    var dirty: Bool { initial != rule || initialLead != lead || yearText != String(initial.start.y) }
+    var dirty: Bool { initial != rule || initialLead != lead }
+    var protectOnReopen: Bool { dirty || adjustment != nil || error != nil || confirmation != nil }
 
     func changeCalendar(_ lunar: Bool) {
         guard rule.lunar != lunar, let day = rule.solar,
               let n = CivilMonths.solar.ordinal(day) else { return }
         rule.start = lunar ? CivilMonths.lunar.date(n) : day
         rule.lunar = lunar
-        yearText = String(rule.start.y)
     }
 }
 
@@ -41,97 +41,56 @@ struct AnniversaryEditor: View {
     @ObservedObject var reminders: Reminders
     @FocusState var focus: Bool
     private var r: Anniversary { draft.rule }
-    private var months: [Int] { r.calendar.year(r.start.y).map(\.number) }
-    private var length: Int { r.calendar.year(r.start.y).first { $0.number == r.start.m }?.length ?? 0 }
+    private var compact: Bool { model.shownH < 690 }
+    private var rowHeight: CGFloat { compact ? 34 : 46 }
+    private var dateTitle: String { r.kind == .birthday ? "出生日期" : "起始日" }
 
-    private func line<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 5) {
-            Text(title).foregroundStyle(T.ink2)
-            Spacer(minLength: 1)
-            content()
-        }.frame(minHeight: 31).font(.system(size: 12.5)).controlSize(.small)
-    }
-
-    private var dateFields: some View {
-        Group {
-            line("历法") {
-                Picker("历法", selection: Binding(get: { r.lunar }, set: draft.changeCalendar)) {
-                    Text("公历").tag(false)
-                    Text("农历").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 146).disabled(r.solar == nil)
-            }
-            line(r.kind == .birthday ? "出生日期" : "起始日") {
-                TextField("年份", text: Binding(get: { draft.yearText }, set: {
-                    draft.yearText = $0
-                    draft.rule.start.y = Int($0) ?? 0
-                })).frame(width: 48).multilineTextAlignment(.center)
-                Text("年")
-                Picker("月", selection: $draft.rule.start.m) {
-                    if !months.contains(r.start.m) { Text("选月").tag(r.start.m) }
-                    ForEach(months, id: \.self) { m in
-                        Text(r.lunar ? CivilMonths.monthText(m) : "\(m)月").tag(m)
-                    }
-                }.labelsHidden().frame(width: 77)
-                Picker("日", selection: $draft.rule.start.d) {
-                    if r.start.d > length { Text("选日").tag(r.start.d) }
-                    ForEach(0..<length, id: \.self) { i in
-                        Text(r.lunar ? CivilMonths.dayNames[i] : "\(i+1)日").tag(i+1)
-                    }
-                }.labelsHidden().frame(width: 67)
-            }
-        }
-    }
-
-    private var repeatFields: some View {
-        Group {
-            line("重复") {
-                if r.unit != .once {
-                    Stepper("每 \(r.interval)", value: $draft.rule.interval, in: 1...99)
-                        .fixedSize().monospacedDigit()
+    private var dateRow: some View {
+        Button { draft.adjustment = .date } label: {
+            FormRow(title: dateTitle, symbol: "calendar", height: compact ? 48 : 58, disclosure: true) {
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(r.lunar ? "\(r.start.y)年" + r.start.lunarText : r.start.displayDate)
+                        .font(T.serif(14)).lineLimit(1)
+                    Text(r.conversion).font(.system(size: 11)).foregroundStyle(T.ink2)
                 }
-                Picker("重复单位", selection: $draft.rule.unit) {
-                    Text("年").tag(Anniversary.Unit.year)
-                    Text("个月").tag(Anniversary.Unit.month)
-                    Text("周").tag(Anniversary.Unit.week)
-                    Text("不重复").tag(Anniversary.Unit.once)
-                }.labelsHidden().frame(width: 93)
             }
+        }.buttonStyle(.plain).hoverBG().accessibilityLabel(dateTitle)
+            .accessibilityValue((r.lunar ? "农历\(r.start.y)年" + r.start.lunarText : r.start.displayDate) + "，" + r.conversion)
+    }
+
+    private var rules: some View {
+        VStack(spacing: 0) {
+            FormRow(title: "历法", symbol: "moon", height: rowHeight) {
+                PaperSegments(options: [(false, "公历"), (true, "农历")],
+                              selection: Binding(get: { r.lunar }, set: draft.changeCalendar), height: 24)
+                    .frame(width: 110)
+            }
+            PaperLine()
+            dateRow
+            PaperLine()
+            Button { draft.adjustment = .period } label: {
+                FormRow(title: "重复", symbol: "repeat", height: rowHeight, disclosure: true) {
+                    Text(r.frequency).foregroundStyle(T.ink2)
+                }
+            }.buttonStyle(.plain).hoverBG().accessibilityLabel("重复").accessibilityValue(r.frequency)
             if r.unit == .year && r.lunar && r.start.m < 0 {
-                line("没有" + CivilMonths.monthText(r.start.m) + "时") {
-                    Picker("无闰月时", selection: $draft.rule.skipMissingLeap) {
-                        Text("同名普通月").tag(false)
-                        Text("跳过该年").tag(true)
-                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
-                }
+                PaperLine()
+                ChoiceRow(title: "无对应闰月", height: rowHeight,
+                          options: [(false, "同名普通月"), (true, "跳过该年")], selection: $draft.rule.skipMissingLeap)
             }
             if r.needsDayPolicy {
-                line("当月没有这一天") {
-                    Picker("缺日时", selection: $draft.rule.skipMissingDay) {
-                        Text("按月末").tag(false)
-                        Text("跳过这次").tag(true)
-                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
-                }
+                PaperLine()
+                ChoiceRow(title: "缺少这一天", height: rowHeight,
+                          options: [(false, "按月末"), (true, "跳过这次")], selection: $draft.rule.skipMissingDay)
             }
             if r.kind != .other && r.unit == .year {
-                line(r.kind == .birthday ? "显示周岁" : "显示周年数") {
-                    Toggle("显示年数", isOn: $draft.rule.showCount).labelsHidden().toggleStyle(SealToggle())
+                PaperLine()
+                let title = r.kind == .birthday ? "显示周岁" : "显示周年数"
+                FormRow(title: title, symbol: "number", height: rowHeight) {
+                    Toggle(title, isOn: $draft.rule.showCount).toggleStyle(SealToggle()).accessibilityLabel(title)
                 }
             }
-            line("这台 Mac 提醒") {
-                Picker("这台 Mac 提醒", selection: $draft.lead) {
-                    Text("不提醒").tag(-1)
-                    Text("当天").tag(0)
-                    Text("提前一天").tag(1)
-                    Text("提前一周").tag(7)
-                }.labelsHidden().frame(width: 119)
-            }
-        }
-    }
-
-    private func conversion(_ day: YMD) -> String {
-        if r.lunar { return "对应公历 " + day.displayDate }
-        let other = CivilMonths.lunar.date(CivilMonths.solar.ordinal(day)!)
-        return "对应农历 \(other.y)年" + other.lunarText
+        }.padding(.horizontal, 13).paperCard()
     }
 
     private func reminderText(_ dates: [Anniversary.Hit]) -> String {
@@ -143,35 +102,53 @@ struct AnniversaryEditor: View {
         return "将于 \(day.displayDate) \(reminders.time) 提醒"
     }
 
-    private func occurrenceRow(_ hit: Anniversary.Hit) -> some View {
-        HStack(spacing: 5) {
-            Text(hit.day.displayDate).monospacedDigit()
-            Text(hit.reason).foregroundStyle(T.green).font(.system(size: 10.5))
+    private func occurrenceRow(_ hit: Anniversary.Hit, first: Bool) -> some View {
+        let n = CivilMonths.solar.ordinal(hit.day)!
+        let distance = CivilMonths.solar.ordinal(model.today).map { n - $0 }
+        let relative = distance.map { $0 == 0 ? "今天" : "\($0) 天后" } ?? ""
+        let weekday = String(Array("一二三四五六日")[n % 7])
+        return HStack(spacing: 8) {
+            Text(hit.day.displayDate).font(T.serif(first ? 16 : 14, first ? .bold : .semibold))
+                .frame(width: compact ? 127 : 136, alignment: .leading)
+            Text("周" + weekday).foregroundStyle(T.ink2).font(.system(size: 11))
             Spacer(minLength: 0)
-            Text(hit.count).foregroundStyle(T.ink2)
-        }
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(hit.count.isEmpty ? relative : hit.count)
+                    .font(.system(size: 12, weight: first ? .medium : .regular))
+                if !hit.reason.isEmpty {
+                    Text(hit.reason).font(.system(size: 10)).foregroundStyle(T.green)
+                }
+            }
+        }.foregroundStyle(first ? T.red : T.ink).frame(minHeight: compact ? 30 : 44)
     }
 
-    @ViewBuilder private var preview: some View {
-        if let solar = r.solar {
-            let dates = r.hits(from: model.today)
-            VStack(alignment: .leading, spacing: 7) {
-                Text(conversion(solar)).foregroundStyle(T.ink2)
-                if r.unit != .once {
-                    Text(dates.count == 3 ? "接下来三次" : "接下来的日期").fontWeight(.medium)
-                }
-                ForEach(dates) { hit in occurrenceRow(hit) }
-                if dates.isEmpty {
-                    Text(r.unit == .once ? "日期已过，仍可保存。" : "至 2099 年没有下一次，仍可保存。").foregroundStyle(T.ink2)
-                }
+    private var preview: some View {
+        let dates = r.hits(from: model.today)
+        return VStack(spacing: compact ? 7 : 17) {
+            VStack(alignment: .leading, spacing: 0) {
+                ChoiceRow(title: "本机提醒", symbol: "bell", height: rowHeight,
+                          options: [(-1, "不提醒"), (0, "当天"), (1, "提前一天"), (7, "提前一周")], selection: $draft.lead)
                 if draft.lead >= 0 {
-                    Text(reminderText(dates)).foregroundStyle(T.red)
-                    Text("仅此 Mac · 通知隐藏纪念日名称").font(.system(size: 11)).foregroundStyle(T.ink2)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(reminderText(dates)).foregroundStyle(T.red)
+                        Text("仅此 Mac · 通知隐藏纪念日名称").foregroundStyle(T.ink2)
+                    }.font(.system(size: 11)).padding(.bottom, 9)
                 }
-            }.font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12).background(RoundedRectangle(cornerRadius: 10).fill(T.card))
-        } else {
-            Text("请选择有效日期，对应的公历须在 1901 至 2099 年间。").font(.system(size: 12)).foregroundStyle(T.red)
+            }.padding(.horizontal, 13).paperCard()
+            VStack(alignment: .leading, spacing: 0) {
+                SectionTitle(title: r.unit == .once ? "这一次" : (dates.count == 3 ? "接下来三次" : "接下来的日期"),
+                             hint: r.lunar ? "公历日期" : "")
+                    .padding(.bottom, compact ? 5 : 9)
+                PaperLine()
+                ForEach(dates) { hit in
+                    occurrenceRow(hit, first: hit == dates.first)
+                    if hit != dates.last { PaperLine() }
+                }
+                if dates.isEmpty {
+                    Text(r.unit == .once ? "日期已过，仍可保存。" : "至 2099 年没有下一次，仍可保存。")
+                        .font(.system(size: 12)).foregroundStyle(T.ink2).padding(.vertical, 10)
+                }
+            }
         }
     }
 
@@ -213,29 +190,42 @@ struct AnniversaryEditor: View {
                 Spacer()
                 TextButton(title: "取消", color: T.ink2) { model.closeOverlay() }
                 Button(changed ? "另存一份" : "保存") { save(changed ? nil : draft.original) }
-                    .buttonStyle(.borderedProminent).tint(T.red).disabled(!r.valid)
+                    .buttonStyle(SealButton()).disabled(!r.valid)
             }
         }
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 6) {
-                TextField("纪念日名称", text: $draft.rule.name)
-                    .font(T.serif(19)).textFieldStyle(.plain).focused($focus)
-                    .padding(10).background(RoundedRectangle(cornerRadius: 9).fill(T.card))
-                if r.name.count > 60 { Text("名称最多 60 个字符").foregroundStyle(T.red).font(.caption) }
-                line("类型") {
-                    Picker("类型", selection: $draft.rule.kind) {
-                        Text("纪念日").tag(Anniversary.Kind.anniversary)
-                        Text("生日").tag(Anniversary.Kind.birthday)
-                        Text("其他").tag(Anniversary.Kind.other)
-                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
+        VStack(alignment: .leading, spacing: 0) {
+            OverlayHeader(model: model)
+            form
+        }
+            .padding(16)
+            .disabled(draft.adjustment != nil)
+            .accessibilityHidden(draft.adjustment != nil)
+            .overlay {
+                if let field = draft.adjustment {
+                    AnniversaryAdjustment(draft: draft, field: field)
                 }
-                dateFields
-                repeatFields
+            }
+    }
+
+    @ViewBuilder private var form: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: compact ? 7 : 14) {
+                HStack(alignment: .bottom, spacing: 2) {
+                    TextField("纪念日名称", text: $draft.rule.name, prompt: Text("纪念日名称").foregroundColor(T.ink2.opacity(0.76)))
+                        .font(T.serif(compact ? 20 : 22, .regular)).textFieldStyle(.plain).focused($focus)
+                        .padding(.bottom, 6)
+                        .overlay(alignment: .bottom) { PaperLine() }
+                    PlumSprig().frame(width: compact ? 52 : 82)
+                }
+                if r.name.count > 60 { Text("名称最多 60 个字符").foregroundStyle(T.red).font(.caption) }
+                PaperSegments(options: [(Anniversary.Kind.anniversary, "纪念日"), (.birthday, "生日"), (.other, "其他")],
+                              selection: $draft.rule.kind, height: compact ? 26 : 32)
+                rules
                 preview
-            }.padding(.horizontal, 2).padding(.bottom, 10)
+            }.padding(.horizontal, 1).padding(.bottom, 6)
         }.scrollIndicators(.never).onAppear { if draft.original == nil { focus = true } }
         if let error = draft.error {
             Text(error).font(.system(size: 11)).foregroundStyle(T.red)
@@ -249,7 +239,7 @@ struct AnniversaryEditor: View {
         if model.pendingReminder != nil {
             Text("结束编辑后将打开刚才的通知。").font(.system(size: 11)).foregroundStyle(T.ink2)
         }
-        footer
+        VStack(spacing: 5) { footer }.paperFooter()
     }
 }
 
@@ -276,6 +266,7 @@ struct AnniversaryList: View {
     var body: some View {
         let rows = upcoming
         let groups = Dictionary(grouping: store.entries, by: \.event)
+        let firstPast = rows.first { $0.1 == nil }?.0.id
         if let error = store.localIssue {
             Text(error).foregroundStyle(T.red)
             Button("重新读取") { store.reload() }
@@ -297,16 +288,21 @@ struct AnniversaryList: View {
                         model.reminderSettings = true
                         model.overlay = .settings
                     }
-                }.font(.system(size: 11)).foregroundStyle(T.ink2)
+                }.font(.system(size: 11)).foregroundStyle(T.ink2).padding(.bottom, 10)
             }
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: 9) {
                     if rows.isEmpty {
-                        Text("还没有纪念日").font(T.serif(19)).padding(.top, 25)
-                        Text("记下生日或重要的日子。支持农历，也能按周、月、年重复。")
+                        PlumSprig().frame(width: 108).frame(maxWidth: .infinity).padding(.top, 32)
+                        Text("还没有纪念日").font(T.serif(19)).frame(maxWidth: .infinity)
+                        Text("记下生日或重要的日子。\n支持农历，也能按周、月、年重复。")
+                            .multilineTextAlignment(.center).lineSpacing(4).frame(maxWidth: .infinity)
                             .font(.system(size: 12)).foregroundStyle(T.ink2).fixedSize(horizontal: false, vertical: true)
+                    } else if rows.first?.1 != nil {
+                        SectionTitle(title: "即将到来", hint: "按下次日期排序")
                     }
                     ForEach(rows, id: \.0.id) { entry, hit in
+                        if entry.id == firstPast { SectionTitle(title: "没有后续日期") }
                         itemRow(entry, hit, conflict: (groups[entry.event]?.count ?? 0) > 1)
                     }
                 }
@@ -315,8 +311,8 @@ struct AnniversaryList: View {
                 TextButton(title: "导入") { AppDelegate.shared?.anniversaryBackup(export: false) }
                 TextButton(title: "导出") { AppDelegate.shared?.anniversaryBackup(export: true) }.disabled(rows.isEmpty)
                 Spacer()
-                Button("新建纪念日") { model.editAnniversary() }.buttonStyle(.borderedProminent).tint(T.red)
-            }.padding(.top, 8)
+                Button("新建纪念日") { model.editAnniversary() }.buttonStyle(SealButton())
+            }.paperFooter()
         }
     }
 
@@ -327,9 +323,9 @@ struct AnniversaryList: View {
             } label: {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text(entry.rule.name).font(T.serif(15)).lineLimit(1)
+                        Text(entry.rule.name).font(T.serif(16)).lineLimit(1).help(entry.rule.name)
                         Spacer(minLength: 3)
-                        Text(hit?.day.displayDate ?? "已过").font(.system(size: 11)).foregroundStyle(T.red)
+                        Text(hit?.day.displayDate ?? "已过").font(.system(size: 12)).foregroundStyle(T.red).fixedSize()
                     }
                     Text(entry.rule.description + alarmLabel(store.lead(entry.event)))
                         .font(.system(size: 11)).foregroundStyle(T.ink2)
@@ -340,7 +336,7 @@ struct AnniversaryList: View {
             }.buttonStyle(.plain)
             IconButton(system: "pencil") { model.editAnniversary(entry) }
                 .accessibilityLabel("编辑" + entry.rule.name)
-        }.padding(10).background(RoundedRectangle(cornerRadius: 10).fill(T.card))
+        }.padding(12).paperCard()
     }
 
     private func alarmLabel(_ n: Int) -> String {

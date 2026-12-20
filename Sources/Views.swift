@@ -27,7 +27,7 @@ struct RootView: View {
                 OverlayContainer(model: model).transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.12), value: model.overlay)
+        .animation(model.panelSettled ? .easeOut(duration: 0.12) : nil, value: model.overlay)
         .overlay(alignment: .bottomTrailing) { ResizeGrip(model: model) }
         .frame(width: model.shownW, height: model.shownH)
         .background(T.paper)
@@ -117,18 +117,18 @@ struct ResizeGrip: View {
 /// Vermilion switch that looks the same whether or not the panel is key.
 struct SealToggle: ToggleStyle {
     func makeBody(configuration c: Configuration) -> some View {
-        Capsule()
-            .fill(c.isOn ? T.red : T.line)
-            .frame(width: 34, height: 20)
-            .overlay(alignment: c.isOn ? .trailing : .leading) {
-                Circle().fill(Color.white).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5).padding(2)
-            }
-            .contentShape(Capsule())
-            .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { c.isOn.toggle() } }
-            .accessibilityElement()
-            .accessibilityAddTraits(.isButton)
-            .accessibilityValue(c.isOn ? "开" : "关")
-            .accessibilityAction { c.isOn.toggle() }
+        Button {
+            withAnimation(.easeOut(duration: 0.15)) { c.isOn.toggle() }
+        } label: {
+            Capsule()
+                .fill(c.isOn ? T.red : T.line)
+                .frame(width: 34, height: 20)
+                .overlay(alignment: c.isOn ? .trailing : .leading) {
+                    Circle().fill(Color.white).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5).padding(2)
+                }
+                .contentShape(Capsule())
+        }.buttonStyle(.plain)
+            .accessibilityRepresentation { Toggle(isOn: c.$isOn) { c.label }.labelsHidden().toggleStyle(.switch) }
     }
 }
 
@@ -658,76 +658,61 @@ struct FooterBar: View {
     @ObservedObject var model: AppModel
     @ObservedObject var updates = Updates.shared
     var body: some View {
-        Group {
+        VStack(spacing: 1) {
             if model.welcome && model.localIssue == nil && reminders.issue == nil {
-                HStack(spacing: 6) {
-                    Image(systemName: "menubar.arrow.up.rectangle").font(.system(size: 11.5)).foregroundStyle(T.red)
-                    Text(welcomeText).font(.system(size: 10.5)).foregroundStyle(T.ink2).lineLimit(1).minimumScaleFactor(0.8)
-                    Spacer(minLength: 4)
-                    TextButton(title: "知道了", color: T.red) { model.dismissWelcome() }
-                }
-            } else {
-                VStack(spacing: 1) {
-                    if let issue = model.localIssue {
-                        TextButton(title: model.pendingReminder == nil ? issue.rawValue + " · 重试" :
-                                   (model.needsSave ? "重试保存并查看备忘" : "重试读取并查看备忘"), color: T.red, size: 10.5) { model.retryNotes() }
-                            .lineLimit(1).minimumScaleFactor(0.8)
-                    } else if model.anniversaries.localIssue != nil {
-                        TextButton(title: "纪念日读取异常 · 重试", color: T.red) { model.anniversaries.reload() }
-                    } else if let issue = reminders.issue {
-                        TextButton(title: issue + " · 重试", color: T.red, size: 10.5) { reminders.retry() }
-                            .lineLimit(1).minimumScaleFactor(0.8)
-                    } else if let v = updates.available {
-                        TextButton(title: "新版本 \(v) 可更新", color: T.red, size: 11) { updates.checkNow() }
+                HStack(spacing: 4) {
+                    Text(welcomeText).font(.system(size: 11.5)).foregroundStyle(T.ink2)
+                        .lineLimit(1).minimumScaleFactor(0.87)
+                    Spacer(minLength: 0)
+                    TextButton(title: "找不到图标？", color: T.red) {
+                        model.dismissWelcome()
+                        model.overlay = .settings
                     }
-                    HStack {
-                        TextButton(title: "全部记录") { model.overlay = .notes }.disabled(!model.notesAvailable)
-                        Spacer()
-                        TextButton(title: "纪念日") { model.overlay = .anniversaries }
-                            .help("查看全部纪念日，或为所选日期新建纪念日")
-                        Spacer()
-                        TextButton(title: "设置") { model.overlay = .settings }
-                    }
+                    IconButton(system: "xmark") { model.dismissWelcome() }.accessibilityLabel("关闭提示")
                 }
+            }
+            if let issue = model.localIssue {
+                TextButton(title: model.pendingReminder == nil ? issue.rawValue + " · 重试" :
+                           (model.needsSave ? "重试保存并查看备忘" : "重试读取并查看备忘"), color: T.red, size: 10.5) { model.retryNotes() }
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            } else if model.anniversaries.localIssue != nil {
+                TextButton(title: "纪念日读取异常 · 重试", color: T.red) { model.anniversaries.reload() }
+            } else if let issue = reminders.issue {
+                TextButton(title: issue + " · 重试", color: T.red, size: 10.5) { reminders.retry() }
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            } else if let v = updates.available {
+                TextButton(title: "新版本 \(v) 可更新", color: T.red, size: 11) { updates.checkNow() }
+            }
+            HStack {
+                TextButton(title: "全部记录") { model.overlay = .notes }.disabled(!model.notesAvailable)
+                Spacer()
+                TextButton(title: "纪念日") { model.overlay = .anniversaries }
+                    .help("查看全部纪念日，或为所选日期新建纪念日")
+                Spacer()
+                TextButton(title: "设置") { model.overlay = .settings }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
     }
-    var welcomeText: String {
-        let item = model.menuStyle == .icon || model.menuStyle == .iconLunar ? "日历图标" : "日期"
-        return "岁时在菜单栏：点上方的\(item)" + (model.hotkey ? "或按 ⌃⌥C 打开" : "即可打开")
+    private var welcomeText: String {
+        if model.hotkey && !model.hotkeyFailed { return "按 ⌃⌥C 随时打开日历" }
+        return model.showInDock ? "点程序坞里的岁时打开" : "在聚焦搜索中输入「岁时」打开"
     }
 }
 
 // MARK: - Overlays
 
-struct OverlayContainer: View {
+struct OverlayHeader: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(title).font(T.serif(20, .bold)).tracking(1)
-                Spacer()
-                IconButton(system: "xmark") { model.closeOverlay() }.help("关闭 (esc)")
-            }
-            .padding(.bottom, 12)
-            switch model.overlay {
-            case .picker: PickerOverlay(model: model)
-            case .notes: NotesOverlay(model: model)
-            case .anniversaries: AnniversaryList(model: model, reminders: model.reminders)
-            case .anniversaryEditor:
-                if let draft = model.anniversaryDraft {
-                    AnniversaryEditor(model: model, draft: draft, reminders: model.reminders)
-                }
-            case .settings: SettingsOverlay(model: model)
-            case .none: EmptyView()
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(T.paper)
+        HStack {
+            Text(title).font(T.serif(20, .bold)).tracking(1)
+            Spacer()
+            IconButton(system: "xmark") { model.closeOverlay() }.help("关闭 (esc)").accessibilityLabel("关闭")
+        }.padding(.bottom, 12)
     }
-    var title: String {
+
+    private var title: String {
         switch model.overlay {
         case .picker: return "跳转"
         case .notes: return "全部记录"
@@ -736,6 +721,30 @@ struct OverlayContainer: View {
         case .settings: return "设置"
         case .none: return ""
         }
+    }
+}
+
+struct OverlayContainer: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        Group {
+            if model.overlay == .anniversaryEditor, let draft = model.anniversaryDraft {
+                AnniversaryEditor(model: model, draft: draft, reminders: model.reminders)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    OverlayHeader(model: model)
+                    switch model.overlay {
+                    case .picker: PickerOverlay(model: model)
+                    case .notes: NotesOverlay(model: model)
+                    case .anniversaries: AnniversaryList(model: model, reminders: model.reminders)
+                    case .settings: SettingsOverlay(model: model)
+                    case .none, .anniversaryEditor: EmptyView()
+                    }
+                }.padding(16)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(T.paper)
     }
 }
 
@@ -781,7 +790,8 @@ struct PickerOverlay: View {
                 // 输入日期
                 HStack(spacing: 8) {
                     Image(systemName: "calendar").font(.system(size: 12)).foregroundStyle(T.mute)
-                    TextField("输入日期回车跳转：2027-2-5、20270205、2/5", text: $dateText)
+                    TextField("输入日期跳转，如 2027-2-5 或 2/5", text: $dateText)
+                        .help("输入 2027-2-5、20270205 或 2/5 后按回车")
                         .textFieldStyle(.plain).font(.system(size: 12.5))
                         .onSubmit(jumpToTyped)
                         .onChange(of: dateText) { _, _ in dateError = false }
@@ -910,7 +920,7 @@ struct PickerOverlay: View {
 
     func section(_ t: String, trailing: String?, action: (() -> Void)?) -> some View {
         HStack {
-            Text(t).font(.system(size: 11.5)).foregroundStyle(T.mute)
+            Text(t).font(T.serif(16, .bold)).tracking(0.6)
             Spacer()
             if let trailing, let action { TextButton(title: trailing, color: T.ink2, size: 11) { action() } }
         }
@@ -975,7 +985,7 @@ struct NotesOverlay: View {
         }
     }
     func section(_ t: String) -> some View {
-        Text(t).font(.system(size: 11)).foregroundStyle(T.mute).padding(.top, 4)
+        SectionTitle(title: t).padding(.top, 4)
     }
     func row(_ k: String, _ n: Note) -> some View {
         let d = YMD(key: k) ?? model.today
@@ -993,9 +1003,7 @@ struct NotesOverlay: View {
                     .font(.system(size: 12.5)).foregroundStyle(n.t.isEmpty ? T.mute : T.ink)
                     .lineLimit(4).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(T.card))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(T.line))
+            .padding(12).paperCard()
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
@@ -1016,6 +1024,9 @@ struct SettingsOverlay: View {
     private var settings: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
+                SectionTitle(title: "打开岁时")
+                access
+                SectionTitle(title: "外观与日历").padding(.top, 3)
                 group {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("主题").font(.system(size: 13))
@@ -1025,31 +1036,20 @@ struct SettingsOverlay: View {
                     }
                     .padding(.vertical, 10)
                     sep
-                    row("菜单栏显示") {
-                        Picker("", selection: $model.menuStyle) {
-                            ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
-                        }.labelsHidden().pickerStyle(.menu).fixedSize()
-                    }
-                    sep
-                    row("外观") {
-                        Picker("", selection: $model.theme) {
-                            Text("跟随系统").tag("auto"); Text("浅色").tag("light"); Text("深色").tag("dark")
-                        }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                    row("明暗") {
+                        PaperSegments(options: [("auto", "跟随系统"), ("light", "浅色"), ("dark", "深色")],
+                                      selection: $model.theme).frame(width: 199)
                     }
                     sep
                     row("面板尺寸") {
-                        HStack(spacing: 2) {
-                            ForEach(PANEL_PRESETS, id: \.0) { name, size in
-                                let on = abs(model.panelW - size.width) < 1 && abs(model.panelH - size.height) < 1
-                                Button { model.resizePanel(to: size); model.savePanelSize() } label: {
-                                    Text(name).font(.system(size: 12)).foregroundStyle(on ? T.ink : T.ink2)
-                                        .padding(.horizontal, 10).padding(.vertical, 3)
-                                        .background(RoundedRectangle(cornerRadius: 6).fill(on ? T.card : .clear).shadow(color: .black.opacity(on ? 0.12 : 0), radius: 1, y: 0.5))
-                                        .contentShape(Rectangle())
-                                }.buttonStyle(.plain)
+                        PaperSegments(options: PANEL_PRESETS.map { ($0.0, $0.0) }, selection: Binding(get: {
+                            PANEL_PRESETS.first { $0.1 == CGSize(width: model.panelW, height: model.panelH) }?.0 ?? ""
+                        }, set: { name in
+                            if let size = PANEL_PRESETS.first(where: { $0.0 == name })?.1 {
+                                model.resizePanel(to: size)
+                                model.savePanelSize()
                             }
-                        }
-                        .padding(2).background(RoundedRectangle(cornerRadius: 8).fill(T.work))
+                        })).frame(width: 172)
                     }
                     Text("也可以拖动面板右下角自由调整（当前 \(Int(model.panelW)) × \(Int(model.panelH))）")
                         .font(.system(size: 10.5)).foregroundStyle(T.mute).frame(maxWidth: .infinity, alignment: .leading).padding(.top, -6).padding(.bottom, 8)
@@ -1061,14 +1061,12 @@ struct SettingsOverlay: View {
                     toggle("显示洋节", "情人节、母亲节、圣诞节等", $model.intl)
                     sep
                     row("小年") {
-                        Picker("", selection: $model.xiaonian) {
-                            Text("北方 廿三").tag("north"); Text("南方 廿四").tag("south")
-                        }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                        PaperSegments(options: [("north", "北方 廿三"), ("south", "南方 廿四")],
+                                      selection: $model.xiaonian).frame(width: 172)
                     }
                 }
+                SectionTitle(title: "同步与提醒").padding(.top, 3)
                 group {
-                    toggle("全局快捷键 ⌃⌥C", "在任何地方呼出 / 收起岁时", $model.hotkey)
-                    sep
                     toggle("同步到 iCloud 云盘", model.syncStatus.isEmpty ? "多台 Mac 共用记录，按天合并，较新的修改优先" : model.syncStatus,
                            Binding(get: { model.icloud }, set: { model.setICloud($0) }))
                     if let issue = model.anniversaries.cloudIssue {
@@ -1133,7 +1131,37 @@ struct SettingsOverlay: View {
             }
         }
     }
-    var sep: some View { Rectangle().fill(T.line).frame(height: 0.5) }
+    private var access: some View {
+        group {
+            ChoiceRow(title: "菜单栏显示", symbol: "menubar.rectangle",
+                      options: MenuBarStyle.allCases.map { ($0, $0.title) }, selection: $model.menuStyle)
+            sep
+            FormRow(title: "全局快捷键", symbol: "keyboard", height: 38) {
+                Toggle("全局快捷键", isOn: Binding(get: { model.hotkey && !model.hotkeyFailed },
+                                             set: { model.hotkey = $0 })).toggleStyle(SealToggle())
+            }
+            if model.hotkeyFailed {
+                hint("快捷键注册失败，请检查其他应用的快捷键后重新开启。", error: true)
+            } else {
+                hint(model.hotkey ? "按 ⌃⌥C 打开或收起日历" : "快捷键已关闭，可在聚焦搜索中输入「岁时」打开")
+            }
+            sep
+            FormRow(title: "同时在程序坞显示", symbol: "dock.rectangle", height: 43) {
+                Toggle("同时在程序坞显示", isOn: Binding(get: { model.showInDock },
+                                                  set: model.setDockVisible)).toggleStyle(SealToggle())
+            }
+            if model.dockFailed { hint("无法切换程序坞图标，请重试。", error: true) }
+            hint(model.showInDock ? "点程序坞里的岁时也能打开日历。" : "菜单栏放不下时，可开启程序坞入口。图标可见时，按住 ⌘ 将它拖到菜单栏右侧。")
+        }
+    }
+
+    private func hint(_ text: String, error: Bool = false) -> some View {
+        Text(text).font(.system(size: 11)).foregroundStyle(error ? T.red : T.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
+    }
+
+    var sep: some View { PaperLine() }
     var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
     var updateStatus: String {
         if let v = updates.available { return "新版本 \(v) 可更新" }
@@ -1144,9 +1172,7 @@ struct SettingsOverlay: View {
     }
     func group<C: View>(@ViewBuilder _ c: () -> C) -> some View {
         VStack(spacing: 0) { c() }
-            .padding(.horizontal, 14)
-            .background(RoundedRectangle(cornerRadius: 12).fill(T.card))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(T.line))
+            .padding(.horizontal, 13).paperCard()
     }
     func row<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View {
         HStack { Text(t).font(.system(size: 13)); Spacer(); c() }.padding(.vertical, 9)
@@ -1158,7 +1184,7 @@ struct SettingsOverlay: View {
                 if !sub.isEmpty { Text(sub).font(.system(size: 10.5)).foregroundStyle(T.mute) }
             }
             Spacer()
-            Toggle(t, isOn: b).labelsHidden().toggleStyle(SealToggle())
+            Toggle(t, isOn: b).toggleStyle(SealToggle())
         }.padding(.vertical, 9)
     }
     func wide(_ t: String, _ a: @escaping () -> Void) -> some View {
