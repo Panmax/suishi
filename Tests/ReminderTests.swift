@@ -66,6 +66,26 @@ import UserNotifications
         panel.orderFrontRegardless()
         delegate.handleOutsideMouseDown(press(NSPoint(x: 920, y: 966), .rightMouseDown), statusFrame: main)
         expectHidden("右键点击图标仍在显示菜单前收起")
+
+        panel.level = .popUpMenu
+        panel.delegate = delegate
+        panel.makeKeyAndOrderFront(nil)
+        let frame = panel.frame
+        delegate.model.overlay = .anniversaries
+        delegate.withBackupDialog {
+            check(delegate.keepOpen && !panel.isVisible && !delegate.hiding, "系统选框出现前，置顶面板已让开且未触发隐藏动画")
+            delegate.togglePanel()
+            check(!panel.isVisible, "快捷键重开不能把岁时置于文件选择器上方")
+            delegate.openSettings()
+            check(!panel.isVisible && delegate.model.overlay == .anniversaries, "选文件期间不会切走纪念日页")
+            var nested = false
+            delegate.withBackupDialog { nested = true }
+            check(!nested, "已有文件选择器时不重复弹出")
+        }
+        check(!delegate.keepOpen && panel.isVisible && panel.frame == frame && delegate.model.overlay == .anniversaries,
+              "取消选文件后恢复纪念日页及原窗口位置")
+        panel.delegate = nil
+        panel.orderOut(nil)
     }
 
     static func run() -> Never {

@@ -307,11 +307,20 @@ struct AnniversaryList: View {
                     }
                 }
             }.scrollIndicators(.never)
-            HStack {
-                TextButton(title: "导入") { AppDelegate.shared?.anniversaryBackup(export: false) }
-                TextButton(title: "导出") { AppDelegate.shared?.anniversaryBackup(export: true) }.disabled(rows.isEmpty)
-                Spacer()
-                Button("新建纪念日") { model.editAnniversary() }.buttonStyle(SealButton())
+            VStack(alignment: .leading, spacing: 8) {
+                if rows.isEmpty {
+                    Text("导入仅支持岁时导出的纪念日备份（.json）")
+                        .font(.system(size: 11)).foregroundStyle(T.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    TextButton(title: "导入", color: T.ink2) { AppDelegate.shared?.backup(.anniversaries, export: false) }
+                        .help(AppDelegate.Backup.anniversaries.instructions)
+                    TextButton(title: "导出", color: T.ink2) { AppDelegate.shared?.backup(.anniversaries, export: true) }
+                        .disabled(rows.isEmpty)
+                    Spacer()
+                    Button("新建纪念日") { model.editAnniversary() }.buttonStyle(SealButton())
+                }
             }.paperFooter()
         }
     }

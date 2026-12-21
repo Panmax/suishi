@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     var panel: SuishiPanel!
     private var hotKeyRef: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
-    var keepOpen = false          // true while a save/open dialog is up
+    private(set) var keepOpen = false  // a modal dialog owns this panel session
     var bag = Set<AnyCancellable>()
     private var presented = false
     private var closingClick = false
@@ -112,7 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         registerHotkey()
         Updates.shared.isPanelVisible = { [weak self] in
             guard let self else { return true }
-            return self.panel.isVisible || self.model.needsSave || self.model.anniversaryDraft != nil
+            return self.keepOpen || self.panel.isVisible || self.model.needsSave || self.model.anniversaryDraft != nil
         }
         Updates.shared.start()
         // live resize: keep the top-left corner where it is while dragging
@@ -183,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !keepOpen else { return .terminateCancel }
         if let draft = model.anniversaryDraft, draft.dirty || draft.adjustment != nil {
             if draft.adjustment == nil { draft.confirmation = .discard }
             showPanel()
@@ -202,14 +203,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             return .terminateLater
         }
         keepOpen = true
-        defer { keepOpen = false }
         let alert = NSAlert()
         alert.messageText = "有记录未保存"
         alert.informativeText = "退出会丢失未保存的修改。可以返回岁时重试，或先在设置中导出记录。"
         alert.addButton(withTitle: "返回岁时")
         alert.addButton(withTitle: "放弃修改并退出").hasDestructiveAction = true
         alert.window.level = .popUpMenu + 1
-        if alert.runModal() == .alertSecondButtonReturn { return .terminateNow }
+        let choice = alert.runModal()
+        keepOpen = false
+        if choice == .alertSecondButtonReturn { return .terminateNow }
         showPanel()
         return .terminateCancel
     }
@@ -285,11 +287,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     func togglePanel() {
         dlog("toggle visible=\(panel.isVisible)")
         model.dismissWelcome()          // they found the icon / shortcut: the first-run tip is done
-        if panel.isVisible && !hiding { hidePanel() }
+        if panel.isVisible && !hiding && !keepOpen { hidePanel() }
         else { showPanel() }
     }
 
     func showPanel(reminder: YMD? = nil, anniversary: Bool = false, settings: Bool = false) {
+        // A hotkey or Finder reopen must not put the calendar over a modal dialog.
+        if keepOpen {
+            if let reminder { model.preparePanel(reminder: reminder, anniversary: anniversary) }
+            NSApp.activate()
+            NSApp.modalWindow?.makeKeyAndOrderFront(nil)
+            return
+        }
         presented = true
         // Cancel an in-flight fade before showing the panel again.
         if hiding {
@@ -495,75 +504,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
     // MARK: export / import
 
-    func anniversaryBackup(export: Bool) {
+    // Open/save panels may be hosted by a system service at the modal level,
+    // below our pop-up. Order out directly so this isn't treated as leaving the app.
+    func withBackupDialog(_ action: () -> Void) {
+        guard !keepOpen, panel.isVisible, !hiding else { return }
         keepOpen = true
-        defer { keepOpen = false; panel.makeKeyAndOrderFront(nil) }
-        let panel: NSSavePanel = export ? NSSavePanel() : NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        if export { panel.nameFieldStringValue = "岁时纪念日-\(YMD.today.key).json" }
-        panel.level = .popUpMenu + 1
+        panel.orderOut(nil)
+        defer {
+            panel.makeKeyAndOrderFront(nil)
+            keepOpen = false
+        }
         NSApp.activate()
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let alert = NSAlert()
-        do {
+        action()
+    }
+
+    enum Backup: String {
+        case anniversaries = "纪念日", notes = "记录"
+
+        var instructions: String {
+            switch self {
+            case .anniversaries:
+                return "请选择岁时「纪念日」→「导出」生成的 .json 备份。\n本机纪念日会保留，相同版本会跳过。提醒设置不会导入。"
+            case .notes:
+                return "请选择岁时「设置」→「导出记录」生成的 .json 备份。\n日期相同时，备份会替换本机当天的备忘、待办和颜色标记。"
+            }
+        }
+    }
+
+    func backup(_ kind: Backup, export: Bool) {
+        withBackupDialog {
+            let picker: NSSavePanel = export ? NSSavePanel() : NSOpenPanel()
+            picker.allowedContentTypes = [.json]
+            picker.prompt = export ? "导出" : "导入"
+            picker.title = (export ? "导出" : "导入") + kind.rawValue
             if export {
-                try model.protectExport(url)
-                try model.anniversaries.export(to: url)
-                return
+                picker.nameFieldStringValue = "岁时\(kind.rawValue)-\(YMD.today.key).json"
+            } else {
+                picker.message = kind.instructions
             }
-            let count = try model.anniversaries.importData(Data(contentsOf: url))
-            alert.messageText = count > 0 ? "已导入 \(count) 个纪念日" : "没有新的纪念日"
-            alert.informativeText = "提醒偏好仅保存在本机，不随文件导入。"
-        } catch {
-            alert.messageText = export ? "纪念日导出失败" : "纪念日导入失败"
-            alert.informativeText = error.localizedDescription
-        }
-        alert.window.level = .popUpMenu + 1
-        alert.runModal()
-    }
-
-    func exportNotes() {
-        keepOpen = true; defer { keepOpen = false; panel.makeKeyAndOrderFront(nil) }
-        let p = NSSavePanel()
-        p.allowedContentTypes = [.json]
-        p.nameFieldStringValue = "岁时记录-\(YMD.today.key).json"
-        p.level = .popUpMenu + 1
-        NSApp.activate()
-        guard p.runModal() == .OK, let url = p.url else { return }
-        do {
-            try model.exportNotes(to: url)
-        } catch {
-            let a = NSAlert()
-            a.messageText = "导出失败"
-            a.informativeText = (error as? CocoaError)?.code == .fileWriteFileExists
-                ? "请选择其他位置，避免覆盖正在使用的记录文件。" : error.localizedDescription
-            a.window.level = .popUpMenu + 1
-            a.runModal()
-        }
-    }
-
-    func importNotes() {
-        keepOpen = true; defer { keepOpen = false; panel.makeKeyAndOrderFront(nil) }
-        let p = NSOpenPanel()
-        p.allowedContentTypes = [.json]
-        p.level = .popUpMenu + 1
-        NSApp.activate()
-        guard p.runModal() == .OK, let url = p.url else { return }
-        let a = NSAlert()
-        do {
-            let n = model.importData(try Data(contentsOf: url))
-            switch AppModel.ImportError(rawValue: n) {
-            case .invalid: a.messageText = "文件格式不对"
-            case .newer: a.messageText = "记录版本较新，请升级岁时后再导入"
-            case .write: a.messageText = "导入失败，未写入本机记录。请检查文件和权限后重试。"
-            case nil: a.messageText = "已导入 \(n) 条记录"
+            guard picker.runModal() == .OK, let url = picker.url else { return }
+            let alert = NSAlert()
+            do {
+                if export {
+                    switch kind {
+                    case .anniversaries:
+                        try model.protectExport(url)
+                        try model.anniversaries.export(to: url)
+                    case .notes:
+                        try model.exportNotes(to: url)
+                    }
+                    return
+                }
+                let data = try Data(contentsOf: url)
+                switch kind {
+                case .anniversaries:
+                    let count = try model.anniversaries.importData(data)
+                    alert.messageText = count > 0 ? "已导入 \(count) 个纪念日" : "没有新的纪念日"
+                    alert.informativeText = count > 0 ? "提醒设置仅保存在本机，不随备份导入。" : "相同版本会自动跳过。本机纪念日未改动。"
+                case .notes:
+                    let count = model.importData(data)
+                    switch AppModel.ImportError(rawValue: count) {
+                    case .invalid:
+                        alert.messageText = "无法识别这份记录备份"
+                        alert.informativeText = "请在岁时的「设置」中点「导出记录」，再选择生成的 .json 文件。\n纪念日备份请在「纪念日」中导入。"
+                    case .newer: alert.messageText = "记录版本较新，请升级岁时后再导入"
+                    case .write: alert.messageText = "导入失败，未写入本机记录。请检查文件和权限后重试。"
+                    case nil: alert.messageText = "已导入 \(count) 条记录"
+                    }
+                }
+            } catch AnniversaryError.invalid {
+                alert.messageText = "无法识别这份纪念日备份"
+                alert.informativeText = "请在岁时的「纪念日」中点「导出」，再选择生成的 .json 文件。\n普通记录备份请在「设置」中导入。"
+            } catch {
+                alert.messageText = kind.rawValue + (export ? "导出失败" : "导入失败")
+                alert.informativeText = export && (error as? CocoaError)?.code == .fileWriteFileExists
+                    ? "请选择其他位置，避免覆盖正在使用的数据文件。" : error.localizedDescription
             }
-        } catch {
-            a.messageText = "无法读取导入文件"
-            a.informativeText = error.localizedDescription
+            alert.runModal()
         }
-        a.window.level = .popUpMenu + 1
-        a.runModal()
     }
 }
 

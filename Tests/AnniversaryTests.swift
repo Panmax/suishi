@@ -67,6 +67,15 @@ import UserNotifications
         let count = try other.importData(archive)
         let twice = try other.importData(archive)
         check(count == 1 && twice == 0 && other.lead(b.event) == -1, "导入幂等且不导入本机提醒")
+        let saved = try Data(contentsOf: other.local)
+        for (file, label) in [(AppModel.encode([:])!, "普通记录备份"), (Data("{}".utf8), "无效 JSON 备份")] {
+            do {
+                _ = try other.importData(file)
+                check(false, "拒绝" + label)
+            } catch AnniversaryError.invalid {
+                check((try? Data(contentsOf: other.local)) == saved && other.entries == [a], "误选" + label + "不改动纪念日")
+            }
+        }
         r.name = "A 端更改"
         let a2 = try store.save(r, replacing: a, lead: 7)
         r.name = "B 端更改"
@@ -85,6 +94,9 @@ import UserNotifications
         check(merged.entries.isEmpty && store.lead(a.event) == -1, "删除后重连不恢复旧记录或本机提醒")
         let restored = try store.importData(archive)
         check(restored == 1 && store.lead(a.event) == -1, "可主动从备份恢复删除项")
+        let imported = try other.importData(archive)
+        check(imported == 1 && other.entries.count == 2 && other.entries.contains(where: { $0.rule == a.rule })
+              && other.entries.contains(where: { $0.rule == r }), "从备份导入旧版本也保留本机更改")
         let invalid = Data(#"{"app":"suishi.anniversaries","v":2}"#.utf8)
         try invalid.write(to: drive)
         do { _ = try AnniversaryStore.exchange(remote, drive); check(false,"拒绝覆盖新版云文件") }

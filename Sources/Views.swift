@@ -1022,8 +1022,8 @@ struct SettingsOverlay: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    wide("导出记录") { AppDelegate.shared?.exportNotes() }.disabled(!model.notesAvailable)
-                    wide("导入记录") { AppDelegate.shared?.importNotes() }.disabled(!model.notesAvailable)
+                    wide("导出记录") { AppDelegate.shared?.backup(.notes, export: true) }.disabled(!model.notesAvailable)
+                    wide("导入记录") { AppDelegate.shared?.backup(.notes, export: false) }.disabled(!model.notesAvailable)
                     wide("数据文件夹") { NSWorkspace.shared.open(model.icloud ? AppModel.cloudDir : AppModel.dataDir) }
                 }
                 if let issue = model.localIssue {
