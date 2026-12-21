@@ -319,11 +319,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         dlog("show key=\(panel.isKeyWindow) active=\(NSApp.isActive)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in dlog("show+0.3 key=\(self?.panel.isKeyWindow ?? false) active=\(NSApp.isActive)") }
         if outsideMonitor == nil {
-            outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
                 guard let self, !self.keepOpen, !self.model.reminders.asking else { return }
-                self.hidePanel()
+                self.handleOutsideMouseDown(event, statusFrame: self.statusItem.button?.window?.frame)
             }
         }
+    }
+
+    func handleOutsideMouseDown(_ event: NSEvent, statusFrame: NSRect?) {
+        // WindowServer can deliver the same press globally before the status button
+        // gets mouseDown. Starting the fade here would make mouseUp reopen the panel.
+        // Global events use screen coordinates. Right-click still closes before the menu.
+        if event.type == .leftMouseDown, let statusFrame, statusFrame.contains(event.locationInWindow) { return }
+        hidePanel()
     }
 
     /// Keep keyboard navigation alive: the note editor only gets focus on ⏎ or a click.

@@ -35,6 +35,39 @@ import UserNotifications
 }
 
 @MainActor enum ReminderTests {
+    // Uses the isolated model defaults set by device(). Never register a real menu item or global monitor.
+    private static func checkStatusClicks(_ panel: SuishiPanel, check: (Bool, String) -> Void) {
+        let delegate = AppDelegate()
+        delegate.panel = panel
+        panel.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+        let external = NSRect(x: -644, y: 1605, width: 69, height: 33)
+        let main = NSRect(x: 904, y: 949, width: 33, height: 33)
+        func press(_ point: NSPoint, _ type: NSEvent.EventType = .leftMouseDown) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                               context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        func expectHidden(_ label: String) {
+            let deadline = Date().addingTimeInterval(1)
+            while panel.isVisible && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            check(!panel.isVisible && !delegate.hiding, label)
+        }
+
+        panel.orderFrontRegardless()
+        delegate.handleOutsideMouseDown(press(NSPoint(x: 920, y: 966)), statusFrame: main)
+        check(panel.isVisible && !delegate.hiding, "仅图标模式下，全局按下不抢先收起")
+        delegate.handleOutsideMouseDown(press(NSPoint(x: -609, y: 1621)), statusFrame: external)
+        check(panel.isVisible && !delegate.hiding, "外接屏图标加农历的点击留给按钮处理")
+        // AppKit forwards the same click to the button. It should close exactly once.
+        if panel.isVisible && !delegate.hiding { delegate.togglePanel() }
+        expectHidden("图标第二次点击后面板保持收起")
+        panel.orderFrontRegardless()
+        delegate.handleOutsideMouseDown(press(NSPoint(x: 940, y: 966)), statusFrame: main)
+        expectHidden("点击相邻菜单项仍收起面板")
+        panel.orderFrontRegardless()
+        delegate.handleOutsideMouseDown(press(NSPoint(x: 920, y: 966), .rightMouseDown), statusFrame: main)
+        expectHidden("右键点击图标仍在显示菜单前收起")
+    }
+
     static func run() -> Never {
         NSApp.setActivationPolicy(.prohibited)
         HolidaySync.enabled = false
@@ -74,6 +107,7 @@ import UserNotifications
         check(panel.animationBehavior == .none && panel.styleMask.contains(.nonactivatingPanel),
               "日历仅保留自定义淡出，重开不叠加系统窗口动画")
         let nav = device("nav", TestCenter())
+        checkStatusClicks(panel, check: check)
         var updates = 0
         let observer = nav.objectWillChange.sink { updates += 1 }
         nav.goToday()
