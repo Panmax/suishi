@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>岁时 · 为中国人设计的 Mac 菜单栏万年历</title>
-<meta name="description" content="岁时是开源免费的 Mac 菜单栏万年历。查看农历、节气和法定假日调休，记录公历或农历纪念日，设置重复与提醒，支持 iCloud 云盘同步。">
+<meta name="description" content="岁时是开源免费的 Mac 菜单栏万年历。查农历、节气和调休，记公历与农历纪念日。备忘和待办写在一起，做完就打勾。支持当天提醒和 iCloud 云盘同步。">
 <meta property="og:title" content="岁时 · 为中国人设计的 Mac 菜单栏万年历">
-<meta property="og:description" content="在 Mac 菜单栏看农历、节气和假期。记下家人的农历生日，每年都能在月历里找到。开源免费。">
-<meta property="og:image" content="https://suishi.jiapan.me/img/og.png">
+<meta property="og:description" content="在 Mac 菜单栏查农历、节气和调休。记下家人的农历生日，把订座和取蛋糕列成待办，做完就打勾。开源免费。">
+<meta property="og:image" content="https://suishi.jiapan.me/img/og.png?v=1.6">
+<meta property="og:image:alt" content="岁时的浅色与深色月历，日期下方可以写备忘和勾选待办">
 <meta property="og:url" content="https://suishi.jiapan.me/">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
@@ -34,9 +35,12 @@ nav{position:sticky;top:0;z-index:10;backdrop-filter:blur(14px);-webkit-backdrop
 nav .wrap{display:flex;align-items:center;height:60px;gap:26px}
 .brand{display:flex;align-items:center;gap:10px;font-family:var(--serif);font-weight:900;font-size:20px;text-decoration:none;margin-right:auto}
 .brand img{width:30px;height:30px}
-nav a.link{text-decoration:none;color:var(--ink2);font-size:14px}
+nav a.link{display:flex;align-items:center;min-height:44px;text-decoration:none;color:var(--ink2);font-size:14px}
 nav a.link:hover{color:var(--red)}
-@media(max-width:640px){nav a.link.opt{display:none}}
+@media(max-width:640px){
+  nav .wrap{gap:clamp(12px,4vw,24px);padding-inline:16px}
+  .brand{gap:5px}
+}
 
 .hero{padding:84px 28px 40px;display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center}
 .seal{display:inline-block;background:var(--red);color:#fff;font-family:var(--serif);font-weight:700;font-size:14px;letter-spacing:.22em;padding:3px 8px 3px 11px;border-radius:5px;vertical-align:middle;margin-left:14px;transition:background .35s}
@@ -49,13 +53,21 @@ nav a.link:hover{color:var(--red)}
 .btn:hover{transform:translateY(-1px)}
 .btn.primary{background:var(--red);color:#fff;box-shadow:0 8px 22px -10px var(--red)}
 .btn.ghost{border:1px solid var(--line);color:var(--ink);background:var(--card)}
-.meta{margin-top:16px;font-size:13px;color:var(--mute)}
+.meta{margin-top:16px;font-size:13px;color:var(--ink2)}
 .stage{position:relative;display:flex;justify-content:center}
 .stage::before{content:"";position:absolute;inset:8% 4% 2%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--red) 20%,transparent),transparent);filter:blur(20px);transition:background .35s}
+.stage .zoom{position:relative;display:block;max-width:100%;border-radius:16px}
 .shot{position:relative;width:min(360px,86vw);border-radius:16px;box-shadow:0 30px 70px -28px rgba(0,0,0,.45),0 0 0 1px var(--line)}
 @media(min-width:861px){.hero{padding-top:clamp(32px,7vh,84px)}.shot{width:clamp(300px,40vh,360px)}}
 @media(max-width:860px){.hero{grid-template-columns:1fr;padding-top:52px;text-align:center}.hero p{margin-inline:auto;text-wrap:balance}.cta{justify-content:center}}
-@media(max-width:359px){.hero p{font-size:15px}}
+@media(max-width:560px){
+  .wrap{padding-inline:20px}
+  .hero{padding-top:36px;gap:30px}
+  .hero .tag{font-size:clamp(17px,5vw,20px);letter-spacing:.035em;margin:17px 0 10px}
+  .hero p{font-size:clamp(14px,4.1vw,16px);margin-bottom:22px}
+  .hero .btn{padding:12px 15px;font-size:15px}
+  .hero .meta{font-size:clamp(11px,3.25vw,13px);margin-top:12px}
+}
 
 section{padding:76px 0}
 .eyebrow{font-size:13px;letter-spacing:.3em;color:var(--red);font-weight:600;margin-bottom:10px;transition:color .35s}
@@ -69,6 +81,13 @@ h2{font-size:clamp(30px,4vw,40px);margin-bottom:12px}
 .sw[aria-pressed=true]{border-color:var(--red);color:var(--ink)}
 .mode{margin-left:6px;padding:7px 14px}
 @media(max-width:860px){.picker{justify-content:center}}
+@media(max-width:560px){
+  .picker{gap:8px 6px;margin-top:20px;max-width:350px;margin-inline:auto}
+  .sw{font-size:13px;gap:5px;padding:7px 10px}
+  .sw i{width:16px;height:16px}
+  .mode{margin:0}
+}
+@media(max-width:359px){.sw{padding-inline:7px}.hero .btn{padding-inline:12px;font-size:14px}}
 
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
 .f{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px 24px;transition:background .35s}
@@ -94,6 +113,19 @@ h2{font-size:clamp(30px,4vw,40px);margin-bottom:12px}
 .gallery figcaption{margin-top:12px;font-size:14px;color:var(--ink2);text-align:center}
 .gallery figcaption b{display:block;color:var(--ink);font-family:var(--serif);font-size:16px}
 @media(max-width:860px){.gallery{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.gallery{gap:24px 16px}.gallery figcaption{font-size:13px;text-wrap:balance}}
+.zoom{cursor:zoom-in}
+.gallery .zoom{display:block;border-radius:12px}
+.zoom:focus-visible{outline:2px solid var(--red);outline-offset:5px}
+.lead a{text-underline-offset:4px;text-decoration-color:var(--red)}
+html:has(dialog[open]){overflow:hidden}
+#preview{border:none;padding:0;background:transparent;color:var(--ink);overflow:visible;max-width:none;max-height:none}
+#preview::backdrop{background:rgba(15,13,11,.75)}
+/* Keep the text readable on short screens, with the close button outside the scroll area. */
+#preview .viewer{--min:340px;width:clamp(var(--min),50vh - 52px,540px);width:clamp(var(--min),50dvh - 52px,540px);max-width:calc(100vw - 32px);max-height:calc(100vh - 104px);max-height:calc(100dvh - 104px);overflow:auto;overscroll-behavior:contain;border-radius:14px}
+@media(min-width:561px) and (max-width:860px){#preview .viewer{--min:400px}}
+#preview img{width:100%;aspect-ratio:1/2;cursor:zoom-out}
+#preview button{position:absolute;right:0;bottom:calc(100% + 6px);border:0;border-radius:50%;font:24px/1 var(--sans);width:36px;height:36px;background:var(--paper);color:var(--ink);cursor:pointer}
 
 .install{display:grid;grid-template-columns:1fr 1.1fr;gap:52px;align-items:center}
 .steps{list-style:none;padding:0;margin:0 0 28px;counter-reset:s}
@@ -117,6 +149,7 @@ footer a{text-decoration:none;color:var(--ink2)}
 footer a:hover{color:var(--red)}
 footer .sp{margin-right:auto}
 .hero p a{text-decoration-color:color-mix(in srgb,var(--red) 36%,transparent);text-underline-offset:4px}
+#top{scroll-margin-top:61px}
 #shots,#anniversaries,#reminders{scroll-margin-top:75px}
 .f:target{border-color:color-mix(in srgb,var(--red) 54%,transparent)}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
@@ -126,9 +159,9 @@ footer .sp{margin-right:auto}
 
 <nav><div class="wrap">
   <a class="brand" href="#top"><img src="img/icon.png" alt="">岁时</a>
-  <a class="link opt" href="#features">功能</a>
-  <a class="link opt" href="#shots">截图</a>
-  <a class="link opt" href="#install">安装</a>
+  <a class="link" href="#features">功能</a>
+  <a class="link" href="#shots">截图</a>
+  <a class="link" href="#install">安装</a>
   <a class="link" href="https://github.com/Panmax/suishi">GitHub</a>
 </div></nav>
 
@@ -136,7 +169,7 @@ footer .sp{margin-right:auto}
   <div>
     <h1>岁时<span class="seal">万年历</span></h1>
     <div class="tag">为中国人设计的 Mac 菜单栏日历</div>
-    <p>点开菜单栏，查农历、节气和调休。<br><a href="#anniversaries"><b>妈妈的农历生日</b></a>，记一次，年年标好。<br>给那天<a href="#reminders">留条备忘</a>，下班去取蛋糕。</p>
+    <p>点开菜单栏，查农历、节气和调休。<br><a href="#anniversaries"><b>妈妈的农历生日</b></a>，记一次，年年标好。<br>把订座和取蛋糕写成<a href="#reminders"><b>待办</b></a>，做完就打勾。</p>
     <div class="cta">
       <a class="btn primary" id="dl" href="https://github.com/Panmax/suishi/releases/latest">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
@@ -144,15 +177,15 @@ footer .sp{margin-right:auto}
       <a class="btn ghost" href="https://github.com/Panmax/suishi">查看源码</a>
     </div>
     <div class="meta">macOS 14 及以上 · Apple 芯片与 Intel 通用 · MIT 开源</div>
-    <div class="picker" id="picker" aria-label="主题预览"></div>
+    <div class="picker" id="picker" role="group" aria-label="主题预览"></div>
   </div>
-  <div class="stage"><img class="shot" id="shot" src="img/theme-xuan.webp" width="720" height="1440" alt="九月月历里的妈妈生日，农历八月初六，58 岁。当天还记了取蛋糕的备忘"></div>
+  <div class="stage"><a class="zoom" href="img/theme-xuan.webp"><img class="shot" id="shot" src="img/theme-xuan.webp" width="720" height="1440" fetchpriority="high" alt="妈妈农历八月初六过生日。晚饭约在六点半，订座已勾选，还要去取桂花蛋糕"></a></div>
 </header>
 
 <section class="rule"><div class="wrap">
   <blockquote>哪天放假，哪天补班，<br><em>一眼就能分清。</em></blockquote>
   <div>
-    <p style="margin:0;color:var(--ink2)">周末和法定假日用主题色标出。遇上调休，周末要上班的那天会恢复常规字色，盖上一个小小的「班」字。不用再对着放假通知一天一天数。</p>
+    <p style="margin:0;color:var(--ink2)">周末和法定假日用主题色标出。碰上周末补班，日期就换回平日的颜色，旁边盖一个「班」字。</p>
     <div class="chips">
       <span class="chip"><b>休</b>法定假日</span>
       <span class="chip work"><b>班</b>调休上班</span>
@@ -164,29 +197,29 @@ footer .sp{margin-right:auto}
 <section id="features"><div class="wrap">
   <div class="eyebrow">功能</div>
   <h2>看日子，也记日子</h2>
-  <p class="lead">周一开头的月历里，空心圆是纪念日，实心点是当天的记录。</p>
+  <p class="lead">月历上，空心圆标出纪念日，实心点标出当天的记录。记录自动保存，想找时可以在「<a class="zoom" href="img/notes.webp" aria-label="查看全部记录的搜索与分组截图">全部记录</a>」里搜索。</p>
   <div class="grid">
-    <div class="f"><div class="ic">历</div><h3>一眼看懂的月历</h3><p>固定六行，翻月不跳动。农历、二十四节气和传统节日都在格子里，法定假日标「休」，调休上班标「班」。</p></div>
-    <div class="f" id="anniversaries"><div class="ic">念</div><h3>公历与农历纪念日</h3><p>生日和纪念日可按年、月或周重复。保存前看接下来三次的日期，也能选当天、提前一天或一周提醒。</p></div>
-    <div class="f" id="reminders"><div class="ic">记</div><h3>每日记录与备忘</h3><p>每天一段记录，自动保存，可搜索、标颜色。在设置中开启「备忘当天提醒」，通知默认隐藏正文，点开就到那天。</p></div>
+    <div class="f"><div class="ic">历</div><h3>翻月时，日历高度不变</h3><p>每周从周一开始。月历按需显示四至六行，给记录多留一点空间。来回翻月，记录区始终留在原位。</p></div>
+    <div class="f" id="anniversaries"><div class="ic">念</div><h3>公历与农历纪念日</h3><p>记下农历生日，就能看到接下来三次的公历日期。纪念日可按周、月或年重复，选当天、提前一天或一周提醒。</p></div>
+    <div class="f" id="reminders"><div class="ic">记</div><h3>备忘和待办写在一起</h3><p>选中几行文字，点「待办」就能逐项勾选。「备忘当天提醒」会跳过已完成的待办，默认隐藏正文。</p></div>
     <div class="f"><div class="ic">详</div><h3>每一天的细节</h3><p>离下个假期、下个节气还有几天？点开日期就能看到。也可查干支、生肖、数九、三伏和黄历宜忌。</p></div>
     <div class="f"><div class="ic">跳</div><h3>快速跳转</h3><p>点年份、输入日期，或者点一个节日、节气直接跳过去。支持 1901–2099 年。</p></div>
     <div class="f"><div class="ic">算</div><h3>间隔与工作日</h3><p>按住 <kbd>⇧</kbd> 点另一天，算出相隔几天、其中多少个工作日，调休也算在内。</p></div>
     <div class="f"><div class="ic">色</div><h3>六套主题</h3><p>宣纸、青瓷、黛蓝、樱粉、墨白和系统配色，都支持浅色与深色。拖动面板右下角就能调整大小。</p></div>
     <div class="f"><div class="ic">假</div><h3>假期自动更新</h3><p>国务院每年发布放假安排后，数据会自动同步到 App，不需要等新版本。</p></div>
-    <div class="f"><div class="ic">云</div><h3>iCloud 云盘同步</h3><p>多台 Mac 同步记录和纪念日，提醒分开设置。两类数据可分别导入和导出。</p></div>
+    <div class="f"><div class="ic">云</div><h3>iCloud 云盘同步</h3><p>记录、待办的勾选状态和纪念日都能在多台 Mac 间同步。每台 Mac 可以单独设置提醒。</p></div>
   </div>
 </div></section>
 
 <section style="padding-top:20px"><div class="wrap">
   <div id="shots" class="eyebrow">截图</div>
   <h2>打开岁时看看</h2>
-  <p class="lead">点开一个日子，查假期、记生日，或按住 <kbd>⇧</kbd> 再选一天算工作日。</p>
+  <p class="lead">Mac 实机截图，点开看细节。</p>
   <div class="gallery">
-    <figure><img loading="lazy" src="img/spring-festival.webp" width="720" height="1440" alt="春节假期的月历"><figcaption><b>假期与调休</b>春节连休与补班一目了然</figcaption></figure>
-    <figure><img loading="lazy" src="img/anniversary.webp" width="720" height="1440" alt="编辑妈妈的农历生日，预览接下来三年的公历日期和周岁，选择提前一天提醒"><figcaption><b>农历生日</b>先看接下来三次是哪天</figcaption></figure>
-    <figure><img loading="lazy" src="img/range.webp" width="720" height="1440" alt="日期间隔计算"><figcaption><b>间隔计算</b>相隔天数与工作日</figcaption></figure>
-    <figure><img loading="lazy" src="img/notes.webp" width="720" height="1440" alt="全部记录列表"><figcaption><b>全部记录</b>按将来与过去分组，可搜索</figcaption></figure>
+    <figure><a class="zoom" href="img/note.webp"><img loading="lazy" src="img/note.webp" width="720" height="1440" alt="冬至前一天的备忘和四项待办，已经勾选一项"></a><figcaption><b>每日待办</b>勾选后就能看到进度</figcaption></figure>
+    <figure><a class="zoom" href="img/anniversary.webp"><img loading="lazy" src="img/anniversary.webp" width="720" height="1440" alt="编辑妈妈的农历生日，查看未来三年的公历日期和周岁，已选择提前一天提醒"></a><figcaption><b>农历生日</b>提前一天提醒</figcaption></figure>
+    <figure><a class="zoom" href="img/spring-festival.webp"><img loading="lazy" src="img/spring-festival.webp" width="720" height="1440" alt="二月月历仅需四行，春节连休九天，二月十四日和二十八日补班"></a><figcaption><b>假期与调休</b>哪天放假，哪天补班</figcaption></figure>
+    <figure><a class="zoom" href="img/range.webp"><img loading="lazy" src="img/range.webp" width="720" height="1440" alt="从十二月二十八日到次年一月二十九日，含首尾共三十三天，其中二十四个工作日"></a><figcaption><b>工作日计算</b>跨年也能算清楚</figcaption></figure>
   </div>
 </div></section>
 
@@ -197,7 +230,7 @@ footer .sp{margin-right:auto}
     <ol class="steps" style="margin-top:26px">
       <li><b>下载 DMG</b>打开后把「岁时」拖到「应用程序」。</li>
       <li><b>首次打开</b>在「应用程序」中打开岁时。如提示无法验证开发者，请先确认下载来源和文件完整性，再查看「系统设置」里的「隐私与安全性」。</li>
-      <li><b>开始使用</b>点菜单栏里的日历图标，或按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd>。</li>
+      <li><b>开始使用</b>点菜单栏的日历图标，再点一次收起。也可以按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd>。</li>
     </ol>
     <a class="btn primary" id="dl2" href="https://github.com/Panmax/suishi/releases/latest">下载最新版</a>
     <p class="note" style="margin-top:24px">岁时尚未使用 Apple Developer ID 签名，也未经过 Apple 公证。<a href="https://github.com/Panmax/suishi/releases/latest">发布页</a>提供 SHA-256 校验值。<a href="https://support.apple.com/zh-cn/102445">查看 Apple 的安全打开指南</a>。</p>
@@ -215,6 +248,9 @@ footer .sp{margin-right:auto}
     <div><span>上 / 下一年</span><span><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd></span></div>
     <div><span>前 / 后一天</span><span><kbd>⌥</kbd><kbd>←</kbd><kbd>→</kbd></span></div>
     <div><span>写记录</span><span><kbd>⏎</kbd></span></div>
+    <div><span>文字与待办互转</span><span><kbd>⇧</kbd><kbd>⌘</kbd><kbd>L</kbd></span></div>
+    <div><span>续写待办 / 空行退出</span><span><kbd>⏎</kbd></span></div>
+    <div><span>撤销上一步编辑</span><span><kbd>⌘</kbd><kbd>Z</kbd></span></div>
     <div><span>计算间隔</span><span><kbd>⇧</kbd> + 点击</span></div>
     <div><span>设置</span><span><kbd>⌘</kbd><kbd>,</kbd></span></div>
     <div><span>退出编辑 / 关闭</span><span><kbd>esc</kbd></span></div>
@@ -236,7 +272,28 @@ footer .sp{margin-right:auto}
   <a href="https://github.com/Panmax/suishi/issues">反馈问题</a>
 </div></footer>
 
+<dialog id="preview" aria-label="截图大图">
+  <form method="dialog"><button aria-label="关闭大图" autofocus>×</button></form>
+  <div class="viewer"><img alt=""></div>
+</dialog>
+
 <script>
+const preview=document.getElementById('preview');
+const enlarged=preview.querySelector('img');
+for (const link of document.querySelectorAll('a.zoom')) {
+  link.addEventListener('click',e=>{
+    if (!preview.showModal || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    enlarged.src=link.href;
+    enlarged.alt=link.querySelector('img')?.alt || '全部记录按日期分组，搜索框下方展示备忘和待办的完成状态';
+    preview.showModal();
+    enlarged.parentElement.scrollTop=0;
+  });
+}
+preview.addEventListener('click',e=>{
+  if (e.target===preview || e.target===enlarged) preview.close();
+});
+
 const THEMES=[
  {id:'xuan',name:'宣纸',l:['F6F2EA','FBF9F4','22201C','5E584F','9C958A','B9442F','3E7560'],d:['17171A','1F1F23','ECE6DA','B5AEA2','77716A','E06A52','83B89F']},
  {id:'celadon',name:'青瓷',l:['EDF2EE','F7FAF7','1E2A26','4F5F58','8A9A92','B5495B','2F7A68'],d:['131917','1A2320','E3ECE7','A9B8B1','6D7C75','E07A8A','7CC3AE']},
@@ -254,6 +311,7 @@ function apply(){
   KEYS.forEach((k,i)=>document.documentElement.style.setProperty('--'+k,'#'+set[i]));
   document.documentElement.style.colorScheme=dark?'dark':'light';
   shot.src='img/theme-'+cur+(dark?'-dark':'')+'.webp';
+  shot.parentElement.href=shot.src;
   picker.querySelectorAll('.sw[data-id]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===cur));
   modeBtn.textContent=dark?'☾ 深色':'☀ 浅色';
 }

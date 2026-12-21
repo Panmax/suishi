@@ -28,3 +28,30 @@ test('纪念日与备忘各占一张功能卡，保留旧链接，截图独立�
   assert.doesNotMatch(html, /reminder-(options|note)|reminderOptions|reminderNote/);
   assert.match(html.slice(html.indexOf('id="shots"')), /img\/anniversary\.webp/);
 });
+
+test('官网说明翻月等高、待办与提醒，并提供对应的实机截图', () => {
+  assert.doesNotMatch(html, /固定\s*[六6]\s*行/);
+  assert.match(html, /四至六行/);
+  assert.match(html, /备忘当天提醒[^<]*跳过已完成的待办/);
+  assert.match(html, /<kbd>⇧<\/kbd><kbd>⌘<\/kbd><kbd>L<\/kbd>/);
+  const gallery = html.slice(html.indexOf('<div class="gallery">'), html.indexOf('<section id="install"'));
+  assert.ok(gallery.includes('img/note.webp') && gallery.includes('待办'));
+  const shots = [...gallery.matchAll(/<a class="zoom" href="([^"]+)"><img [^>]*src="([^"]+)"/g)];
+  assert.equal(shots.length, (gallery.match(/<figure>/g) ?? []).length);
+  for (const [, link, image] of shots) assert.equal(link, image);
+});
+
+test('所有预览都有图片，包括各主题的深浅色和无脚本时的原图链接', () => {
+  const paths = new Set([...html.matchAll(/(?:src|href)="(img\/[^"]+)"/g)].map(m => m[1]));
+  const themes = [...html.matchAll(/\{id:'([a-z]+)',name:/g)];
+  assert.equal(themes.length, 6);
+  for (const [, id] of themes) {
+    paths.add(`img/theme-${id}.webp`);
+    paths.add(`img/theme-${id}-dark.webp`);
+  }
+  for (const path of paths) {
+    const data = readFileSync(new URL('../website/' + path, import.meta.url));
+    assert.ok(data.length > 0, path);
+    if (path.endsWith('.webp')) assert.equal(data.toString('ascii', 8, 12), 'WEBP', path);
+  }
+});
