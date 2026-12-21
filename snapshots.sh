@@ -13,15 +13,18 @@ $B --snapshot "$OUT/spring-festival.png" --date 2027-02-05
 $B --snapshot "$OUT/range.png" --date 2026-12-28 --range 2027-01-29
 $B --snapshot "$OUT/notes.png" --demo-notes --date "$(date -v+7d +%Y-%m-%d)" --note "$birthday" --color 3 --overlay notes
 $B --snapshot "$OUT/settings.png" --overlay settings
+$B --snapshot "$OUT/settings-themes.png" --overlay settings --palette celadon
 $B --snapshot "$OUT/picker.png" --overlay picker --date 2027-03-01
 $B --snapshot "$OUT/years.png" --overlay years
 $B --snapshot "$OUT/weekno-dark.png" --dark --weekno --date 2026-11-28 --color 0 --note $'- [x] 给家里打电话\n- [x] 收好换季的衣服\n周末愉快！'
 $B --snapshot "$OUT/leap.png" --date 2025-07-30
-$B --snapshot "$OUT/large.png" --demo-notes --size 440x800 --date "$(date -v+7d +%Y-%m-%d)"
+$B --snapshot "$OUT/large.png" --demo-notes --size 440x800 --note "$birthday" --date "$(date -v+7d +%Y-%m-%d)"
 day=(--demo-anniversaries --date 2027-09-06)
 $B --snapshot "$OUT/anniversary.png" "${day[@]}" --overlay anniversaryEditor
 $B --snapshot "$OUT/anniversary-new.png" --overlay anniversaryEditor
 $B --snapshot "$OUT/anniversary-compact.png" --overlay anniversaryEditor --demo-anniversaries --size 330x560
+$B --snapshot "$OUT/anniversary-list.png" --overlay anniversaries --demo-anniversaries
+$B --snapshot "$OUT/anniversary-empty.png" --overlay anniversaries
 $B --snapshot "$OUT/anniversary-list-dark.png" --overlay anniversaries --demo-anniversaries --size 330x560 --dark
 day+=(--note "$birthday" --color 3)
 for p in xuan celadon indigo sakura ink system; do

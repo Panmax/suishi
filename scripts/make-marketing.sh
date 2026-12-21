@@ -1,12 +1,17 @@
 #!/bin/bash
 # Rebuild the README / website images from docs/screenshots (run ./snapshots.sh first):
 #   docs/hero.png, docs/themes.png, website/img/og.png, website/img/*.webp
+# Pass --readme-only after ./build.sh to refresh the native screenshots and README without changing website/.
 # Needs Google Chrome (headless rendering of packaging/*.html), cwebp (brew install webp) and Node.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CHROME=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
 [ -x "$CHROME" ] || { echo "Google Chrome not found (set CHROME=...)"; exit 1; }
-command -v cwebp >/dev/null || { echo "cwebp not found: brew install webp"; exit 1; }
+case ${1:-} in
+  --readme-only) ./snapshots.sh ;;
+  "") command -v cwebp >/dev/null || { echo "cwebp not found: brew install webp"; exit 1; } ;;
+  *) echo "usage: $0 [--readme-only]" >&2; exit 2 ;;
+esac
 [ -f docs/screenshots/light.png ] || { echo "run ./snapshots.sh first"; exit 1; }
 
 shot() {  # shot <html?query> <width> <height> <out.png>
@@ -22,6 +27,10 @@ CLOCK="$(date +%-m月%-d日) 周${WEEK[$(date +%w)]} $(date +%H:%M)"
 enc() { node -e "process.stdout.write(encodeURIComponent(process.argv[1]))" "$1"; }
 shot "packaging/hero.html?d=$(date +%-d)&lunar=$(enc "$LUNAR")&clock=$(enc "$CLOCK")" 1200 680 docs/hero.png
 shot "packaging/themes.html" 1125 832 docs/themes.png
+if [ "${1:-}" = --readme-only ]; then
+  echo "wrote docs/screenshots, docs/hero.png and docs/themes.png"
+  exit 0
+fi
 sips -z 680 1200 docs/hero.png --out website/img/og.png >/dev/null
 
 # website: every webp that has a screenshot of the same name

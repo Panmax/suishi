@@ -1,227 +1,220 @@
 <div align="center">
 
-<img src="Resources/icon-1024.png" width="128" alt="岁时">
+<img src="Resources/icon-1024.png" width="84" alt="岁时应用图标">
 
 # 岁时
 
-**为中国人设计的 Mac 菜单栏万年历**
+**Mac 菜单栏里的万年历**
 
-周一开头 · 农历节气 · 法定假日「休」「班」 · 纪念日 · 每日记录 · 工作日计算
+查农历和调休，记下家人的生日，把当天要做的事一件件勾掉。
 
-[![Release](https://img.shields.io/github/v/release/Panmax/suishi?color=B9442F&label=%E6%9C%80%E6%96%B0%E7%89%88)](https://github.com/Panmax/suishi/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Panmax/suishi/total?color=3E7560&label=%E4%B8%8B%E8%BD%BD)](https://github.com/Panmax/suishi/releases)
-[![Stars](https://img.shields.io/github/stars/Panmax/suishi?color=D49A3A&label=Stars)](https://github.com/Panmax/suishi/stargazers)
-[![CI](https://img.shields.io/github/actions/workflow/status/Panmax/suishi/ci.yml?branch=main&label=CI)](https://github.com/Panmax/suishi/actions/workflows/ci.yml)
-[![Holidays](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FPanmax%2Fsuishi%2Fmain%2Fdata%2Fholidays.json&query=%24.coverage&label=%E6%B3%95%E5%AE%9A%E5%81%87%E6%97%A5%E5%B7%B2%E6%94%B6%E5%BD%95%E8%87%B3&suffix=%20%E5%B9%B4&color=B9442F)](data/holidays.json)
-<br>
-[![macOS](https://img.shields.io/badge/macOS-14%2B-22201C?logo=apple&logoColor=white)](#安装)
-[![Swift](https://img.shields.io/badge/SwiftUI-native-F05138?logo=swift&logoColor=white)](Sources)
-[![Universal](https://img.shields.io/badge/Apple%20%E8%8A%AF%E7%89%87%20%2B%20Intel-universal-3E5C76)](#安装)
-[![License](https://img.shields.io/github/license/Panmax/suishi?color=7B4F72&label=%E8%AE%B8%E5%8F%AF)](LICENSE)
+[**下载最新版**](https://github.com/Panmax/suishi/releases/latest)　·　[截图](#截图)　·　[安装指南](#安装)　·　[产品官网](https://suishi.jiapan.me)　·　[更新日志](CHANGELOG.md)
 
-<img src="docs/hero.png" width="900" alt="岁时截图">
+[![最新版本](https://img.shields.io/github/v/release/Panmax/suishi?color=B9442F&label=%E6%9C%80%E6%96%B0%E7%89%88)](https://github.com/Panmax/suishi/releases/latest)
+[![支持 macOS 14 及以上](https://img.shields.io/badge/macOS-14%2B-22201C?logo=apple&logoColor=white)](#安装)
+[![Apple 芯片和 Intel](https://img.shields.io/badge/Apple%20%E8%8A%AF%E7%89%87%20%2B%20Intel-universal-3E5C76)](#安装)
+[![持续集成](https://img.shields.io/github/actions/workflow/status/Panmax/suishi/ci.yml?branch=main&label=CI)](https://github.com/Panmax/suishi/actions/workflows/ci.yml)
+[![开源许可](https://img.shields.io/github/license/Panmax/suishi?color=7B4F72)](LICENSE)
+
+<img src="docs/hero.png" width="900" alt="岁时浅色和深色月历。冬至前一天的记录里，晚饭时间已经确认，还有三件待办">
 
 </div>
 
----
-
-## 为什么做岁时
-
-macOS 自带的日历缺农历、缺节气、缺调休，周日开头；网页万年历塞进菜单栏又不能做标记、写记录。岁时只做一件事：**让你点一下菜单栏，就看清今天、这个月和下一个假期**，顺手记一笔。
-
-> 颜色只表达一件事：**红色 = 不用上班**。周末和法定假日是红的；调休上班的周末会变回黑色，并盖一个小小的「班」字。
-
 ## 功能
 
-<table>
-<tr>
-<td width="50%" valign="top">
+点一下菜单栏里的日历图标打开岁时，再点一下收起。也可以在任何应用里按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd>。收起不到 30 秒，重开可以接着操作。满 30 秒后再打开就回到今天。未保存的纪念日草稿和保存失败的记录会保留。
 
-### 📅 一眼看懂的月历
-- 周一开头，按需显示 4 至 6 行，翻月时总高度保持不变
-- 农历、二十四节气、传统节日、公历节日
-- 法定假日 **休**、调休 **班**，整块着色
-- 初一显示月份名（冬月、腊月、闰六月…）
-- 可选 ISO 周数、洋节开关、南北方小年
-
-</td>
-<td width="50%" valign="top">
-
-### 🔎 每一天的细节
-- 农历全称、月大 / 月小、干支、生肖、星座
-- 距下一节气、距下一个假期还有几天
-- 正在放假时显示「还剩几天」
-- 数九、三伏第几天
-- 黄历宜忌、冲煞、星宿（可关闭）
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-### ✍️ 记录与标记
-- 每天一段记录，自动保存。文字和待办可以混排。点「待办」添加一项，选中多行后再点可批量转换。
-- 点圆圈勾选或恢复。行末回车续写，空待办回车退出。记录中的颜色标记与添加纪念日收在「…」里。
-- 清单沿用原有 JSON 文本。行首的 `- [ ] `、`- [x] `、`- [X] `（含末尾空格）会显示为待办。旧版可读写这些文字，旧版提醒仍按原文处理。iCloud 继续按天合并，同时改同一天时较新的修改优先。
-- [纪念日](#纪念日)支持公历和农历，可按周、月、年重复
-- [备忘当天提醒](#备忘当天提醒)，可单独关闭某一天
-- 朱砂 / 藤黄 / 竹青 / 黛蓝 / 紫檀 五色标记
-- 「全部记录」按即将到来 / 过去分组，可搜索
-- **iCloud 云盘同步**：多台 Mac 共用记录，按天合并
-- JSON 导入导出
-
-</td>
-<td valign="top">
-
-### ⌨️ 顺手
-- 跳转页：年份面板、输入日期、**点节日 / 节气直接跳转**
-- 全局快捷键 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> 随时呼出
-- <kbd>⇧</kbd>+点击另一天：间隔天数 + 工作日（含调休）
-- 键盘翻月 / 翻年 / 移动日期
-- 6 套主题 × 浅色 / 深色，面板大小可拖动调整
-- 登录时自动打开
-- 自动更新：后台下载，面板收起时安装，签名校验
-- 原生 SwiftUI，默认只在菜单栏显示，可选择同时在程序坞显示。空闲时 CPU 0%、内存约 60 MB
-
-</td>
-</tr>
-</table>
-
-## 主题
-
-六套配色，每套都有浅色 / 深色，在 设置 → 主题 里一键切换：**宣纸**（默认）· **青瓷** · **黛蓝** · **樱粉** · **墨白** · **系统**（跟随 macOS 强调色）。
-
-<img src="docs/themes.png" alt="六套主题" width="900">
-
-面板大小可以拖动右下角自由调整，也可以在设置里选「紧凑 / 标准 / 宽大」。
+| 想做什么 | 怎么做 |
+| --- | --- |
+| [查放假和调休](#月历与工作日) | 「休」表示放假，「班」表示调休上班。选中一天，按住 ⇧ 点另一天，可以跨月计算工作日。 |
+| [把备忘变成清单](#每日记录与待办) | 选中一行或多行，点「待办」。做完点圆圈，再点一次就能恢复。 |
+| [记农历生日](#纪念日) | 在「纪念日」里选「生日」和「农历」，保存前就能核对接下来三次的公历日期。 |
+| [到那天提醒我](#备忘当天提醒) | 在设置里开启「备忘当天提醒」。纪念日还可以提前一天或一周提醒。 |
+| [换一台 Mac](#icloud-同步) | 开启 iCloud 云盘同步，或分别[导入纪念日](#导入纪念日)和普通记录。每台 Mac 独立设置提醒。 |
 
 ## 截图
 
-| 春节调休 | 间隔与工作日 | 每日记录与待办 |
+以下界面来自[岁时 v1.6.1](https://github.com/Panmax/suishi/releases/tag/v1.6.1)，使用示例数据。点击图片可查看大图。
+
+### 月历与工作日
+
+每周从周一开始。月历按月份显示四至六行，翻月时总高度不变，下面的记录区也留在原位。点一天可以查农历、干支、生肖、星座、数九和三伏，也能看到离下个节气和假期还有几天。
+
+**算工作日时，首尾两天都算。** 例如下图从 2026 年 12 月 28 日到 2027 年 1 月 29 日，相隔 32 天，含首尾共 33 天，其中 24 个工作日。已公布的调休会计入，缺少放假数据的年份按普通周末计算。
+
+| 春节假期与调休 | 跨月计算工作日 | 闰月与三伏 |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/spring-festival.png" width="260"> | <img src="docs/screenshots/range.png" width="260"> | <img src="docs/screenshots/note.png" width="260"> |
-| **全部记录** | **闰月与三伏** | **周数 · 深色** |
-| <img src="docs/screenshots/notes.png" width="260"> | <img src="docs/screenshots/leap.png" width="260"> | <img src="docs/screenshots/weekno-dark.png" width="260"> |
-| **跳转：月份 · 节日 · 节气** | **跳转：年份面板** | **设置** |
-| <img src="docs/screenshots/picker.png" width="260"> | <img src="docs/screenshots/years.png" width="260"> | <img src="docs/screenshots/settings.png" width="260"> |
+| [<img src="docs/screenshots/spring-festival.png" width="262" alt="2027 年春节放假九天，上班的周末标有班字">](docs/screenshots/spring-festival.png) | [<img src="docs/screenshots/range.png" width="262" alt="跨年选择两天，区间共 33 天，其中工作日 24 天">](docs/screenshots/range.png) | [<img src="docs/screenshots/leap.png" width="262" alt="2025 年 7 月 30 日是闰六月初六，正值中伏">](docs/screenshots/leap.png) |
+
+### 每日记录与待办
+
+选一天按 <kbd>⏎</kbd> 写记录，内容自动保存。文字和待办可以穿插着写，记录上方会显示完成进度。
+
+- **写清单**　点「待办」添加一项，或选中多行按 <kbd>⇧</kbd><kbd>⌘</kbd><kbd>L</kbd> 批量转换。在行末按回车继续下一项，在空待办上按回车回到普通文字。
+- **标记和查找**　点记录旁的「…」给这天加上颜色标记，或添加纪念日。标记有五种颜色。月历上的实心点代表记录或颜色标记，空心圆代表纪念日。点「全部记录」可以搜索过去和即将到来的记录。
+- **撤销**　点错了可以再次点圆圈，或在编辑时按 <kbd>⌘</kbd><kbd>Z</kbd> 撤销。
+
+| 文字和待办混排 | 深色模式与周数 | 搜索全部记录 |
+| :---: | :---: | :---: |
+| [<img src="docs/screenshots/note.png" width="262" alt="冬至前一天，四项待办中已完成一项">](docs/screenshots/note.png) | [<img src="docs/screenshots/weekno-dark.png" width="262" alt="深色月历左侧显示周数，两项待办均已勾选">](docs/screenshots/weekno-dark.png) | [<img src="docs/screenshots/notes.png" width="262" alt="全部记录按即将到来和过去分组，保留待办勾选状态">](docs/screenshots/notes.png) |
+
+### 纪念日
+
+点底部「纪念日」→[「新建纪念日」](docs/screenshots/anniversary-new.png)，或选中日期，点记录旁的「…」→「为这天添加纪念日」。默认每年重复，提醒默认关闭。
+
+妈妈的生日是农历八月初六，明年是哪一天？选「生日」和「农历」，填好出生日期，开启「显示周岁」就能核对未来三次生日的公历日期和年龄。在「本机提醒」里选「提前一天」，保存后把订座和取蛋糕写进生日当天的待办。
+
+| 全部纪念日 | 农历生日 | 生日当天的安排 |
+| :---: | :---: | :---: |
+| [<img src="docs/screenshots/anniversary-list.png" width="262" alt="妈妈生日和结婚纪念日按下一次日期排序">](docs/screenshots/anniversary-list.png) | [<img src="docs/screenshots/anniversary.png" width="262" alt="编辑农历八月初六的生日，显示未来三次公历日期和周岁">](docs/screenshots/anniversary.png) | [<img src="docs/screenshots/theme-xuan.png" width="262" alt="9 月 6 日的月历里，已订座，还要取蛋糕">](docs/screenshots/theme-xuan.png) |
+
+- **重复**　可选不重复，也可按周、月或年重复，间隔可设为 1 到 99。按农历月重复时，闰月也算一个月。支持的公历日期范围是 1901 至 2099 年。
+- **缺日和闰月**　当月没有指定日期时，默认用月末，也可以跳过这次。闰月生日遇到没有对应闰月的年份，默认过同名普通月，也可跳过该年。后续日期仍按原规则计算。
+- **修改与删除**　作用于整条重复规则。删除纪念日会取消相应提醒，保留各天的记录。
+
+### 跳转与设置
+
+点月历左上角的年月，可以输入日期（如 `2027-2-5`）、直接点节日或节气，也可以再点年份，按十年一组选择。设置里可以显示 ISO 周数、黄历宜忌和洋节，选择南方或北方小年。
+
+| 节日和节气 | 选择年份 | 打开方式与外观 |
+| :---: | :---: | :---: |
+| [<img src="docs/screenshots/picker.png" width="262" alt="按月份、节日或节气跳转，也可以输入日期">](docs/screenshots/picker.png) | [<img src="docs/screenshots/years.png" width="262" alt="在 2020 至 2029 年之间选择年份">](docs/screenshots/years.png) | [<img src="docs/screenshots/settings.png" width="262" alt="可设置菜单栏图标、全局快捷键、程序坞入口、主题及尺寸">](docs/screenshots/settings.png) |
+
+## 主题
+
+在[「设置」→「外观与日历」](docs/screenshots/settings-themes.png)中可以选择宣纸、青瓷、黛蓝、樱粉、墨白或系统配色。每套都能跟随系统，或固定为浅色、深色。面板有紧凑、标准和[宽大](docs/screenshots/large.png)三种尺寸，也能拖动右下角调整。
+
+<img src="docs/themes.png" width="900" alt="六套主题的浅色与深色对照。上排为宣纸、青瓷、黛蓝，下排为樱粉、墨白、系统">
 
 ## 安装
 
-**下载**：到 [Releases](https://github.com/Panmax/suishi/releases/latest) 下载 `Suishi-x.y.z.dmg`，打开后把「岁时」拖到「应用程序」。
+支持 **macOS 14 及以上**，Apple 芯片和 Intel Mac 使用同一个安装包。
 
-<img src="docs/dmg.png" width="560" alt="DMG 安装引导">
+1. 从 [GitHub Releases](https://github.com/Panmax/suishi/releases/latest) 下载 `Suishi-x.y.z.dmg`，打开后把「岁时」拖到「应用程序」。
+2. 打开岁时，在菜单栏点日历图标。右键点图标可以打开设置或退出。
+3. 找不到图标时，按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> 或用聚焦搜索「岁时」。在「设置」→「打开岁时」里，可以选择「仅图标」节省空间，或开启「同时在程序坞显示」。图标可见时，按住 ⌘ 可将它拖到菜单栏右侧。
 
-> 岁时尚未使用 Apple Developer ID 签名，也未经过 Apple 公证。如提示无法验证开发者，请先确认下载来源和文件完整性，再参阅 [Apple 的安全打开指南](https://support.apple.com/zh-cn/102445)。发布页提供 SHA-256 校验值。
+<img src="docs/dmg.png" width="560" alt="把安装窗口左侧的岁时拖到右侧的应用程序文件夹">
 
-**从源码构建**（只需 Command Line Tools，不需要 Xcode）：
+> 岁时尚未使用 Apple Developer ID 签名，也未经过 Apple 公证。若 macOS 提示无法验证开发者，请先核对下载来源和发布页的 SHA-256 校验值，再参阅 [Apple 安全打开指南](https://support.apple.com/zh-cn/102445)。
 
-```bash
-git clone https://github.com/Panmax/suishi.git && cd suishi
-./install.sh          # 构建 → 安装到 ~/Applications → 启动
-./scripts/make-dmg.sh # 打包带安装引导页的 DMG
-```
-
-> 找不到菜单栏图标时，可按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> 打开日历，也可以用聚焦搜索打开「岁时」。在「设置 → 打开岁时」里选择「仅图标」节省空间，或开启「同时在程序坞显示」。图标可见时，可以按住 <kbd>⌘</kbd> 将它拖到菜单栏右侧。
-
-## 快捷键
-
-| 按键 | 作用 | 按键 | 作用 |
-| --- | --- | --- | --- |
-| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> | 呼出 / 收起（全局） | <kbd>T</kbd> | 回到今天 |
-| <kbd>⇧</kbd><kbd>⌘</kbd><kbd>L</kbd> | 切换文字与待办 | <kbd>⌘</kbd><kbd>Z</kbd> | 撤销上一步编辑 |
-| <kbd>←</kbd> <kbd>→</kbd> | 上 / 下个月 | <kbd>⏎</kbd> | 写记录 |
-| <kbd>⇧</kbd><kbd>←</kbd> <kbd>⇧</kbd><kbd>→</kbd> | 上 / 下一年 | <kbd>esc</kbd> | 退出编辑 → 关闭浮层 → 收起 |
-| <kbd>⌥</kbd><kbd>←</kbd> <kbd>⌥</kbd><kbd>→</kbd> | 前 / 后一天 | <kbd>⇧</kbd>+点击 | 计算间隔 |
-| <kbd>↑</kbd> <kbd>↓</kbd> | 前 / 后一周 | <kbd>⌘</kbd><kbd>,</kbd> | 设置 |
-
-右键菜单栏图标可以打开设置或退出。
-
-面板收起不足 30 秒时，重新打开可以接着操作。满 30 秒后，普通打开会回到今天的日历。未保存的草稿和保存失败的内容会保留。点击通知会打开对应日期，正在编辑时会等你处理完草稿。
-
-## 新一年的放假安排怎么来？
-
-国务院一般在每年 **11 月** 发布次年的放假安排。岁时不需要你升级 App：
-
-```mermaid
-flowchart LR
-    A["国务院办公厅<br/>节假日安排通知"] -->|当天| B["holiday-cn<br/>自动整理"]
-    B -->|每天 09:17<br/>GitHub Action| C["data/holidays.json<br/>校验 + 19 项测试"]
-    C -->|jsDelivr CDN<br/>GitHub 兜底| D["岁时.app<br/>每天检查一次"]
-    D --> E["本机缓存<br/>离线可用"]
-```
-
-- 内置数据覆盖 2001–2027 年，离线也能用；在线数据到了就自动替换对应年份
-- 同步任务会先跑完整测试，放假天数异常、日期不合法都会拒绝发布
-- 设置页可以看到「已收录至 20XX 年」，也能手动「立即检查」
-- 发现数据不对？[提一个日期数据 issue](https://github.com/Panmax/suishi/issues/new?template=data_error.yml)
-
-## 纪念日
-
-选中日期，点记录旁的「…」再选「为这天添加纪念日」，也可以打开面板底部的「纪念日」新建。填好名称即可保存。点日期可以修改年月日并核对公农历换算，点「重复」可以设置间隔。默认每年重复，不提醒。月历上的空心圆代表纪念日，实心点代表记录。
-
-- **农历生日**　选择「生日」和「农历」，填入出生年月日，可选显示周岁。切换历法时保留同一天，保存前可核对接下来最多三次对应的公历日期。
-- **重复**　支持一次、每 1 至 99 周、每 1 至 99 个月或每 1 至 99 年。按农历月重复时，闰月也算一个月。日期范围为公历 1901 到 2099 年。
-- **遇到缺日或闰月**　没有这一天时默认用月末，也可跳过这次。闰月生日在没有对应闰月的年份，默认过同名普通月，也可跳过该年。之后仍按原始日期计算。
-- **本机提醒**　可选当天、提前一天、提前一周。与备忘共用提醒时间，默认当地上午 9 点，开关相互独立。通知隐藏纪念日名称，点开定位到纪念日当天。与目标日期、提醒时间都相同的备忘合并，备忘正文是否显示仍按本机预览设置处理。
-- **修改与删除**　编辑和删除作用于整条规则，保留各天的记录。
-
-### 导入纪念日
-
-1. 在原来的 Mac 上打开岁时，点「纪念日」→「导出」，保存 JSON 备份，例如「岁时纪念日-2026-12-21.json」。已有备份可直接进行下一步。
-2. 在目标 Mac 上点「纪念日」→「导入」，选择这份文件。这里只接受岁时导出的纪念日备份，不支持直接导入日历（.ics）、表格或普通记录备份。
-3. 导入会保留本机纪念日。同一纪念日的相同版本会跳过，不同版本会分别保留。已删除的纪念日也可以从备份恢复。提醒设置不会随文件导入，需要时请在这台 Mac 上设置。
-
-普通记录请在「设置」→「导入记录」中导入。备份中同一天的记录会替换本机那天的备忘、待办和颜色标记，建议先导出一份本机记录。
+已经安装过岁时？在「设置」中点「检查更新」即可。默认每天检查一次，后台下载，面板收起后安装。Sparkle 会验证更新源和更新包的签名。自动检查、自动安装和登录时自动打开都可以在设置里调整。
 
 ## 备忘当天提醒
 
-在「设置」打开「备忘当天提醒」，允许 macOS 发送通知。首次把文字写到未来日期并保存后，也可以点记录旁的「开启提醒」进入设置。默认关闭。
+在「设置」→「同步与提醒」中开启「备忘当天提醒」，并允许 macOS 发送通知。提醒默认关闭，开启后默认在**当地时间上午 9 点**提醒，时间可调。
 
-- 开启后，已有和新写的未来文字记录都在当天上午 9 点提醒，时间可调。当天新写的随手记、过去的记录和纯颜色标记不提醒。
-- 点记录旁的铃铛可以只关闭这一天，再点一次恢复。改写会更新待发通知，清空文字会取消提醒。点通知直接回到对应日期。
-- 已完成的待办、空待办不提醒。当天仍有普通文字或未完成事项时，继续按原有时间提醒。
-- 默认只显示日期。选择「原文首行」后，跳过已完成的待办和空行，首个有效行的前 26 个字符可能出现在锁屏、共享屏幕和通知中心。
-- 开关、时间、预览和单日静音只在本机生效，不随 iCloud 或导出文件同步。两台 Mac 都开启时，两台都可能收到提醒。
-- 备忘与纪念日共用最近 60 条提醒的名额。每条按年重复的纪念日最多预排 3 次，按月或周重复的最多预排 12 次，岁时运行时陆续补入。专注模式、休眠和系统通知设置可能影响显示。岁时不会额外补发过期提醒。
+- **哪些会提醒**　提前写给未来某天的文字和未完成待办。点记录旁的铃铛可以单独关闭或恢复那一天的提醒。只剩已完成的待办、空待办或颜色标记时不提醒。当天才新建的备忘也不提醒。
+- **通知里显示什么**　默认隐藏正文，点通知可打开对应日期。选择「原文首行」后，岁时会跳过空行和已完成的待办，最多显示首个有效行的 26 个字符。内容可能出现在锁屏或共享屏幕上。
+- **纪念日怎么提醒**　在每条纪念日里选当天、提前一天或提前一周。它与备忘共用提醒时间，开关独立。通知隐藏纪念日名称。同一天的纪念日和备忘同时到期时，会合成一条通知。
+
+<details>
+<summary>多台 Mac 和大量提醒如何处理</summary>
+
+每台 Mac 的提醒开关、时间、预览和单日静音都独立设置。两台都开启时，两台都可能收到通知。
+
+备忘与纪念日共用最近 60 条通知的名额。每条按年重复的纪念日最多预排 3 次，按月或周重复的最多预排 12 次，岁时运行时会陆续补入。专注模式、屏幕共享或休眠可能影响显示，岁时不会额外补发错过的通知。
+
+</details>
+
+## 备份与导入
+
+岁时把纪念日和普通记录分开备份。两种文件都是 JSON，**导入时对已有内容的处理不同**。
+
+| 内容 | 导出和导入入口 | 导入后会怎样 |
+| --- | --- | --- |
+| 纪念日、生日和重复规则 | 「纪念日」里的「导出」和「导入」 | 保留本机纪念日。同一纪念日的相同版本自动跳过，不同版本分别保留。 |
+| 备忘、待办及勾选状态、颜色标记 | 「设置」里的「导出记录」和「导入记录」 | **日期相同时，备份会替换本机当天的整条记录**，其他日期不变。导入前建议先导出一份本机记录。 |
+
+### 导入纪念日
+
+1. 在原来的 Mac 上打开「纪念日」，点「导出」，保存类似 `岁时纪念日-2026-12-21.json` 的文件。已有备份可直接进行下一步。
+2. 在目标 Mac 上打开「纪念日」，点[左下角的「导入」](docs/screenshots/anniversary-empty.png)，选择这份文件。这里只接受岁时导出的纪念日备份，不支持直接导入 `.ics`、表格或普通记录备份。
+3. 回到列表核对结果。旧备份也可以恢复已删除的纪念日。提醒偏好不会随文件导入，需要时请在这台 Mac 上设置。
+
+<img src="docs/screenshots/anniversary-import.png" width="735" alt="纪念日文件选择器会提示选择岁时导出的 JSON 备份，保留已有纪念日并跳过相同版本">
 
 ## iCloud 同步
 
-在 设置 → **同步到 iCloud 云盘** 打开即可，不需要登录任何账号。
+在使用同一 Apple 账户的 Mac 上打开 iCloud 云盘，再分别开启「设置」→「同步到 iCloud 云盘」。无需注册岁时账号。
 
-- 记录存放在「iCloud 云盘 / 岁时 / notes.json」，由系统在你的多台 Mac 间同步
-- 纪念日同步到同一目录的 `anniversaries.json`。两台 Mac 离线改了同一条纪念日时，两份修改都会保留，方便核对。旧版仍可单独读写备忘
-- **按天合并**：两台 Mac 改了不同的日子都会保留；同一天两边都改，较新的修改优先；删除也会同步
-- 本机始终保留一份副本（`~/Library/Application Support/Suishi/`），断网照常使用，联网后自动合并
-- 合并逻辑有专门的自测：`Suishi --selftest-sync` 模拟三台 Mac 共用一个云盘目录，CI 每次都会跑
+- 记录和待办保存在 `iCloud 云盘/岁时/notes.json`，按天合并。两台 Mac 改不同日期时都会保留，同时改同一天时以较新的修改为准。删除也会同步。
+- 纪念日保存在同一目录的 `anniversaries.json`。两台 Mac 离线修改同一条纪念日时，两份修改都会保留，便于核对。
+- 本机副本位于 `~/Library/Application Support/Suishi/`，断网也能使用。多台 Mac 一起用待办时，建议都升级到 1.6.0 或更高版本。旧版会把待办当成普通文字显示和提醒。
 
-> 为什么不用 CloudKit？CloudKit 需要 Apple 开发者账号签名。iCloud 云盘文件同步不需要开发者账号，从源码构建的版本也能用。
+## 快捷键
+
+方向键和 <kbd>T</kbd> 在月历上生效。编辑文字时，方向键用于移动光标。
+
+| 按键 | 操作 | 按键 | 操作 |
+| --- | --- | --- | --- |
+| `⌃⌥C` | 全局打开或收起 | `T` | 回到今天 |
+| `←` `→` | 上月或下月 | `⇧←` `⇧→` | 上年或下年 |
+| `⌥←` `⌥→` | 前一天或后一天 | `↑` `↓` | 前一周或后一周 |
+| `⏎` | 开始写记录 | `⇧` 点另一天 | 计算间隔和工作日 |
+| `⇧⌘L` | 文字和待办互转 | `⌘Z` / `⇧⌘Z` | 撤销或重做 |
+| `⌘,` | 打开设置 | `⌘W` | 收起面板 |
+
+按 `Esc` 可依次结束编辑、关闭当前页面或退出间隔计算，最后收起日历。
+
+## 新一年的放假安排怎么来？
+
+v1.6.1 内置 2001 至 2027 年的放假安排。新安排发布后，无需等岁时发新版。
+
+1. [holiday-cn](https://github.com/NateScarlet/holiday-cn) 根据国务院办公厅通知整理数据。
+2. [同步任务](.github/workflows/sync-holidays.yml) 每天定时检查，数据校验和自动化测试通过后才更新 [holidays.json](data/holidays.json)。
+3. 岁时每天检查一次，优先从 jsDelivr 下载，失败时尝试 GitHub。数据缓存在本机，离线也能查。
+
+可在「设置」→「法定节假日数据」查看收录年份或点「立即检查」。发现错误请[反馈具体日期](https://github.com/Panmax/suishi/issues/new?template=data_error.yml)。
 
 ## 隐私
 
-- 记录只存在你自己的设备和你自己的 iCloud 云盘里
-- 只有两类网络请求：下载公开的 `holidays.json`，以及每天检查一次 GitHub 上的新版本（[Sparkle](https://sparkle-project.org)，不上报系统信息，可在设置中关闭）。都不带任何个人信息，没有统计、没有账号
+记录和纪念日保存在本机。开启同步后，文件由你自己的 iCloud 云盘同步。岁时不收集使用统计，检查假期数据和应用更新时不会上传记录或纪念日。
 
 ## 开发
 
+岁时使用 SwiftUI 和 AppKit 开发。构建只需 Xcode Command Line Tools，首次构建会下载并校验 Sparkle。日历规则位于 [shim.js](Resources/shim.js)，通过 JavaScriptCore 运行。
+
 ```bash
-./build.sh                          # 构建 build/岁时.app
-ARCHS="arm64 x86_64" ./build.sh     # universal
-node --test Tests/*.test.mjs        # 农历 / 节气 / 假期 / 工作日测试
-"build/岁时.app/Contents/MacOS/Suishi" --selftest-sync   # iCloud 合并自测
-bash Tests/run-reminders.sh          # 使用模拟通知中心，不申请系统权限
-./snapshots.sh                      # 离屏渲染全部截图（不读写你的真实数据）
+git clone https://github.com/Panmax/suishi.git
+cd suishi
+./build.sh
 ```
 
-项目结构和约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。界面是 SwiftUI + AppKit；日历规则写在 [`Resources/shim.js`](Resources/shim.js)，通过 JavaScriptCore 运行，和测试用的是同一份代码。
+构建结果在 `build/岁时.app`。运行 `./install.sh` 会重新构建，安装到 `~/Applications` 并启动。制作通用安装包时，先构建两个架构，再生成 DMG。
 
-## 📊 项目数据
+```bash
+ARCHS="arm64 x86_64" ./build.sh
+./scripts/make-dmg.sh
+```
 
-| 农历范围 | 节气 | 节日规则 | 法定假日数据 | 自动化测试 |
-| :---: | :---: | :---: | :---: | :---: |
-| **1901 – 2099** | **24** | **29** | ![](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FPanmax%2Fsuishi%2Fmain%2Fdata%2Fholidays.json&query=%24.coverage&label=%E8%87%B3&suffix=%20%E5%B9%B4&color=B9442F) | [日历、同步、备忘提醒](.github/workflows/ci.yml) |
+<details>
+<summary>测试、数据格式与截图</summary>
+
+先执行 `./build.sh`，再按需运行以下命令。提醒测试使用模拟通知中心，不会申请通知权限。
+
+```bash
+node --test Tests/*.test.mjs
+"build/岁时.app/Contents/MacOS/Suishi" --selftest-sync
+bash Tests/run-reminders.sh
+```
+
+- `./snapshots.sh` 用示例数据离屏渲染应用截图，不读取个人记录。
+- `./scripts/make-marketing.sh --readme-only` 会重新生成应用截图、头图和主题图，不改动官网文件。需要 Node.js 和 Google Chrome。文件选择器截图单独取自使用样例备份的系统对话框，已裁去侧栏。
+
+待办沿用原来的 JSON 文本格式，行首的 `- [ ] `、`- [x] `、`- [X] `（含末尾空格）会显示为待办。
+
+</details>
+
+更多开发和发布约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 项目数据
 
 <div align="center">
 
+[![累计下载](https://img.shields.io/github/downloads/Panmax/suishi/total?color=3E7560&label=%E4%B8%8B%E8%BD%BD)](https://github.com/Panmax/suishi/releases)
+[![Stars](https://img.shields.io/github/stars/Panmax/suishi?color=D49A3A&label=Stars)](https://github.com/Panmax/suishi/stargazers)
+[![假期数据收录年份](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FPanmax%2Fsuishi%2Fmain%2Fdata%2Fholidays.json&query=%24.coverage&label=%E5%81%87%E6%9C%9F%E6%94%B6%E5%BD%95%E8%87%B3&suffix=%20%E5%B9%B4&color=B9442F)](data/holidays.json)
 ![提交活跃度](https://img.shields.io/github/commit-activity/m/Panmax/suishi?label=%E6%9C%AC%E6%9C%88%E6%8F%90%E4%BA%A4&color=3E5C76)
 ![最近提交](https://img.shields.io/github/last-commit/Panmax/suishi?label=%E6%9C%80%E8%BF%91%E6%9B%B4%E6%96%B0&color=5E8C6A)
 ![Issues](https://img.shields.io/github/issues/Panmax/suishi?label=Issues&color=D49A3A)
@@ -241,8 +234,8 @@ bash Tests/run-reminders.sh          # 使用模拟通知中心，不申请系�
 
 ## 致谢
 
-- [6tail/lunar-javascript](https://github.com/6tail/lunar-javascript)（MIT）：农历、节气、干支、黄历算法
-- [NateScarlet/holiday-cn](https://github.com/NateScarlet/holiday-cn)（MIT）：从国务院通知自动整理的节假日数据
+- [6tail/lunar-javascript](https://github.com/6tail/lunar-javascript)（MIT）提供农历、节气、干支与黄历算法
+- [NateScarlet/holiday-cn](https://github.com/NateScarlet/holiday-cn)（MIT）根据国务院通知整理节假日数据
 
 ## 许可
 
