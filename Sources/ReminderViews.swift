@@ -17,8 +17,7 @@ struct ReminderButton: View {
         let future = day > model.today
         let eligible = reminders.includes(key)
         let quiet = reminders.muted.contains(key)
-        let hasText = !(model.note(day)?.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        if hasText && (future || eligible) {
+        if future || eligible {
             if !reminders.enabled && reminders.hint == key {
                 chip("开启提醒", "bell", action: settings)
                     .onAppear { reminders.sawHint() }
@@ -132,7 +131,7 @@ struct ReminderSettings: View {
                     }
                 }
             } else {
-                hint("每天 \(reminders.time)，\(reminders.showsText ? "显示原文首行" : "只显示日期")。纯颜色标记不提醒。")
+                hint("每天 \(reminders.time)，\(reminders.showsText ? "显示原文首行" : "只显示日期")。仅有已完成待办或颜色标记时不提醒。")
             }
             if let issue = reminders.issue {
                 TextButton(title: issue + " · 重试", color: T.red, size: 11) { reminders.retry() }

@@ -194,6 +194,29 @@ import UserNotifications
         let lunar = Anniversary(start: YMD(2025,-6,8), lunar: true, unit: .month, interval: 2)
         check(lunar.frequency == "每2个月" && lunar.conversion == "公历 2025年8月1日", "日期行农历闰月转公历")
 
+        ChecklistTests.run(check: check)
+        ChecklistTests.compactPanel(device("compact-panel", TestCenter()), check: check)
+        let taskCenter = TestCenter(), taskDevice = device("checklist", taskCenter)
+        let taskAlerts = taskDevice.reminders
+        taskAlerts.enable(); wait(taskAlerts)
+        func taskText(_ text: String) {
+            taskDevice.setNote(tomorrow, text: text)
+            taskDevice.writeNotes()
+            wait(taskAlerts)
+        }
+        taskText("- [x] 已处理\n- [ ] 还书")
+        check(taskCenter.queue[id]?.content.body == Reminder.privateBody, "待办默认隐藏正文")
+        taskAlerts.changePreview(true); wait(taskAlerts)
+        check(taskCenter.queue[id]?.content.body == "还书", "首行预览跳过已完成事项和勾选符号")
+        taskText("- [x] 已处理\n- [x] 还书\n- [ ] ")
+        check(taskCenter.queue[id] == nil && !taskAlerts.mayPresent(id, body: "还书"), "仅剩已完成或空待办时撤销并拦截过期通知")
+        taskText("- [X] 还书\n  西门碰面  ")
+        check(taskCenter.queue[id]?.content.body == "西门碰面", "完成全部待办仍保留普通文字提醒")
+        taskAlerts.changePreview(false); wait(taskAlerts)
+        taskText("- [x] 还书")
+        check(taskCenter.queue[id] == nil, "隐私模式也撤销最后一条待办的提醒")
+        taskText("- [ ] 还书")
+        check(taskCenter.queue[id]?.content.body == Reminder.privateBody, "恢复未来待办重新安排提醒")
         let authCenter = TestCenter(), authModel = device("auth", authCenter)
         let auth = authModel.reminders
         authCenter.failAuthorization = true

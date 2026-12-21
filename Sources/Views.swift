@@ -248,7 +248,9 @@ struct CalendarSection: View {
             .padding(.bottom, 6)
 
             if let md {
-                MonthGrid(model: model, cells: md.cells).offset(x: shift).opacity(fade)
+                MonthGrid(model: model, cells: md.displayedCells)
+                    .frame(height: model.monthHeight)
+                    .offset(x: shift).opacity(fade)
             }
         }
         .onChange(of: model.viewY * 12 + model.viewM) { old, new in flip(forward: new > old) }
@@ -266,24 +268,25 @@ struct CalendarSection: View {
 
 struct MonthGrid: View {
     @ObservedObject var model: AppModel
-    let cells: [Cell]
+    let cells: ArraySlice<Cell>
     var body: some View {
         let marked = model.anniversaries.marks(from: cells.first?.ymd ?? model.selected, through: cells.last?.ymd ?? model.selected)
-        let rows = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
+        let rows = stride(from: 0, to: cells.count, by: 7).map { cells[$0..<min($0 + 7, cells.count)] }
+        let height = (model.monthHeight - 2 * CGFloat(rows.count - 1)) / CGFloat(max(1, rows.count))
         let r0 = model.rangeEnd.map { min($0, model.selected) }
         let r1 = model.rangeEnd.map { max($0, model.selected) }
         VStack(spacing: 2) {
             ForEach(rows.indices, id: \.self) { r in
                 HStack(spacing: 0) {
                     if model.weekNo {
-                        Text("\(rows[r][0].week)").font(.system(size: 9)).monospacedDigit().foregroundStyle(T.mute.opacity(0.8)).frame(width: 16)
+                        Text("\(rows[r].first!.week)").font(.system(size: 9)).monospacedDigit().foregroundStyle(T.mute.opacity(0.8)).frame(width: 16)
                     }
                     // Keep the seven view slots in each row when the month changes.
-                    ForEach(rows[r].indices, id: \.self) { column in
-                        let c = rows[r][column]
+                    ForEach(0..<rows[r].count, id: \.self) { column in
+                        let c = rows[r][rows[r].startIndex + column]
                         let d = c.ymd
                         let note = model.note(forKey: c.k)
-                        DayCell(cell: c, height: model.cellHeight,
+                        DayCell(cell: c, height: height,
                                 isToday: d == model.today,
                                 isSel: d == model.selected || d == model.rangeEnd,
                                 inRange: r0 != nil && d >= r0! && d <= r1! && d != model.selected,
@@ -291,7 +294,7 @@ struct MonthGrid: View {
                             .onTapGesture { model.select(d, shift: NSEvent.modifierFlags.contains(.shift)) }
                             .help(c.tip + (marked.contains(d) ? " · 有纪念日" : "") + " · ⇧ 点击另一天计算间隔")
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(c.m)月\(c.d)日 \(c.tip)\(marked.contains(d) ? " · 纪念日" : "")\(note.map { $0.t.isEmpty ? " · 已标记" : " · 记录：" + $0.t } ?? "")")
+                            .accessibilityLabel("\(c.m)月\(c.d)日 \(c.tip)\(marked.contains(d) ? " · 纪念日" : "")\(note.map { $0.t.isEmpty ? " · 已标记" : " · 记录：" + Checklist($0.t).display(forReminder: false) } ?? "")")
                             .accessibilityAddTraits(d == model.selected ? [.isButton, .isSelected] : .isButton)
                             .accessibilityAction { model.select(d) }
                     }
@@ -323,7 +326,7 @@ struct DayCell: View {
         let bg: Color = inRange ? T.redMid : off ? (hover ? T.redMid : T.redSoft) : (work || hover) ? T.work : .clear
 
         ZStack(alignment: .topTrailing) {
-            VStack(spacing: 2) {
+            VStack(spacing: height < 44 ? 0 : 2) {
                 Text("\(cell.d)")
                     .font(.system(size: isToday ? 14.5 : 17, weight: isToday ? .semibold : .regular))
                     .monospacedDigit()
@@ -335,9 +338,8 @@ struct DayCell: View {
                     .foregroundStyle(subColor).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // number + lunar line are ~34pt tall; below ~51pt of cell height a centred stack would touch the
-            // note dot, so lift it just enough (whether or not this day has a note, to keep rows aligned)
-            .offset(y: -max(0, (51 - height) / 2))
+            // Reserve the same dot space in every column, even for unmarked days.
+            .offset(y: -min(2.5, max(0, (51 - height) / 2)))
 
             if off || work {
                 Text(off ? "休" : "班").font(.system(size: 8, weight: .semibold))
@@ -346,9 +348,10 @@ struct DayCell: View {
         }
         .overlay(alignment: .bottom) {
             HStack(spacing: 3) {
-                if anniversary { Circle().strokeBorder(T.red, lineWidth: 1).frame(width: 5, height: 5) }
+                let dot: CGFloat = height < 44 ? 4 : 5
+                if anniversary { Circle().strokeBorder(T.red, lineWidth: 1).frame(width: dot, height: dot) }
                 if let note {
-                    Circle().fill(note.c > 0 ? T.marks[safe: note.c] ?? T.mute : T.mute).frame(width: 4.5, height: 4.5)
+                    Circle().fill(note.c > 0 ? T.marks[safe: note.c] ?? T.mute : T.mute).frame(width: dot - 0.5, height: dot - 0.5)
                 }
             }.padding(.bottom, 2.5)
         }
@@ -397,6 +400,9 @@ struct DetailCard: View {
                             proxy.scrollTo(NoteEditor.anchorID, anchor: .bottom)
                         }
                     }
+                }
+                .onReceive(model.revealEditor) {
+                    proxy.scrollTo(NoteEditor.anchorID, anchor: .center)
                 }
                 .onReceive(model.$focusTick.dropFirst()) { _ in
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(NoteEditor.anchorID, anchor: .bottom) }
@@ -464,23 +470,8 @@ struct DayView: View {
 
                 Rectangle().fill(T.line).frame(height: 0.5).padding(.vertical, 12)
 
-                HStack {
-                    Text("记录").font(.system(size: 11.5)).foregroundStyle(T.mute)
-                    if day >= model.today, let note = model.note(day), !note.t.isEmpty {
-                        ReminderButton(model: model, reminders: model.reminders, day: day)
-                    }
-                    Spacer()
-                    Button { model.editAnniversary() } label: {
-                        HStack(spacing: 1) {
-                            Image(systemName: "plus").font(.system(size: 9, weight: .medium))
-                            Image(systemName: "bookmark").font(.system(size: 12))
-                        }.foregroundStyle(T.ink2).frame(width: 24, height: 20).contentShape(Rectangle())
-                    }.buttonStyle(.plain).hoverBG().help("为这天添加纪念日")
-                        .accessibilityLabel("为这天添加纪念日").disabled(!model.anniversaries.available)
-                    MarkPicker(model: model, day: day).disabled(!model.notesAvailable)
-                }
-                .padding(.bottom, 8)
-                NoteEditor(model: model, day: day).id(model.readTick).disabled(!model.notesAvailable).id(NoteEditor.anchorID)
+                NoteEditor(model: model, day: day)
+                    .id(model.readTick).id(NoteEditor.anchorID)
 
                 if model.huangli {
                     DashedLine().padding(.top, 12).padding(.bottom, 10)
@@ -550,39 +541,6 @@ struct MarkPicker: View {
     }
 }
 
-struct NoteEditor: View {
-    static let anchorID = "note-editor"
-    @ObservedObject var model: AppModel
-    let day: YMD
-    @State private var text = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            TextEditor(text: Binding(get: { text }, set: { value in
-                text = value
-                model.setNote(day, text: value)
-            }))
-                .font(.system(size: 13))
-                .scrollContentBackground(.hidden)
-                .background(OverlayScrollers())
-                .padding(.horizontal, 6).padding(.vertical, 7)
-                .focused($focused)
-            if text.isEmpty {
-                Text(!model.notesAvailable ? "本机记录暂时无法读取" :
-                     model.openedReminder == day && !model.openedAnniversary ? "这天的记录已清空" : "写点什么…  ⏎ 开始编辑，自动保存")
-                    .font(.system(size: 13)).foregroundStyle(T.mute)
-                    .padding(.horizontal, 11).padding(.vertical, 7).allowsHitTesting(false)
-            }
-        }
-        .frame(height: 84)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(T.work))
-        .onAppear { text = model.note(day)?.t ?? "" }
-        .onReceive(model.$focusTick.dropFirst()) { _ in focused = true }
-        .onChange(of: model.note(day)?.t ?? "") { _, v in if !focused && v != text { text = v } }   // edits from another Mac
-    }
-}
-
 struct RangeView: View {
     @ObservedObject var model: AppModel
     let end: YMD
@@ -607,50 +565,6 @@ struct RangeView: View {
         }
     }
     func big(_ n: Int) -> Text { Text("\(n)").font(T.serif(22, .bold)).foregroundColor(T.red) }
-}
-
-/// TextEditor's scroll view follows the system "Show scroll bars" setting. With a mouse attached that means a
-/// legacy scroller whose opaque white track sits inside the note box; use the thin overlay scroller instead,
-/// which only appears while scrolling.
-struct OverlayScrollers: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { Probe() }
-    func updateNSView(_ v: NSView, context: Context) {}
-
-    final class Probe: NSView {
-        private var observer: Any?
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            guard window != nil else { return }
-            DispatchQueue.main.async { [weak self] in self?.apply() }
-            if observer == nil {
-                // AppKit resets the style when the preference or the attached mouse changes
-                observer = NotificationCenter.default.addObserver(forName: NSScroller.preferredScrollerStyleDidChangeNotification,
-                                                                  object: nil, queue: .main) { [weak self] _ in
-                    DispatchQueue.main.async { self?.apply() }
-                }
-            }
-        }
-        deinit { if let o = observer { NotificationCenter.default.removeObserver(o) } }
-
-        /// The editor's NSScrollView is a sibling of this background view: search upwards a few levels.
-        private func apply() {
-            var v = superview
-            for _ in 0..<4 {
-                guard let s = v else { return }
-                if let sv = Self.textScrollView(in: s) {
-                    sv.scrollerStyle = .overlay
-                    sv.autohidesScrollers = true
-                    return
-                }
-                v = s.superview
-            }
-        }
-        private static func textScrollView(in v: NSView) -> NSScrollView? {
-            if let s = v as? NSScrollView, s.documentView is NSTextView { return s }
-            for c in v.subviews { if let f = textScrollView(in: c) { return f } }
-            return nil
-        }
-    }
 }
 
 struct FooterBar: View {
@@ -999,7 +913,7 @@ struct NotesOverlay: View {
                     Text(meta?.lunar ?? "").font(.system(size: 10.5)).foregroundStyle(T.mute)
                 }
                 .frame(width: 84, alignment: .leading)
-                Text(n.t.isEmpty ? "（仅标记 · \(T.markNames[safe: n.c] ?? "")）" : n.t)
+                Text(n.t.isEmpty ? "（仅标记 · \(T.markNames[safe: n.c] ?? "")）" : Checklist(n.t).display(forReminder: false))
                     .font(.system(size: 12.5)).foregroundStyle(n.t.isEmpty ? T.mute : T.ink)
                     .lineLimit(4).frame(maxWidth: .infinity, alignment: .leading)
             }

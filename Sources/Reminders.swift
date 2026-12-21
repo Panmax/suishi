@@ -46,7 +46,7 @@ enum Reminder {
     }
 
     static func preview(_ text: String) -> String {
-        let lines = text.split(whereSeparator: \.isNewline).lazy
+        let lines = Checklist(text).display(forReminder: true).split(whereSeparator: \.isNewline).lazy
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         var it = lines.makeIterator()
         guard let line = it.next() else { return privateBody }
@@ -249,7 +249,7 @@ final class Reminders: ObservableObject {
 
     private func hasText(_ key: String) -> Bool {
         guard let note = saved?[key] else { return false }
-        return !note.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Checklist(note.t).hasReminder
     }
 
     /// Foreground callbacks may race a mute, a deletion or a switch back to private previews.

@@ -37,7 +37,14 @@ struct Cell: Decodable, Identifiable {
     var id: String { k }
     var ymd: YMD { YMD(y, m, d) }
 }
-struct MonthData: Decodable { let title: String, year: Int, gz: String, cells: [Cell] }
+struct MonthData: Decodable {
+    let title: String, year: Int, gz: String, cells: [Cell]
+    // Keep the leading/trailing days of a partial week. Only trim whole following weeks.
+    var displayedCells: ArraySlice<Cell> {
+        guard let end = cells.lastIndex(where: \.inMonth) else { return cells[...] }
+        return cells.prefix((end / 7 + 1) * 7)
+    }
+}
 struct Chip: Decodable, Hashable { let t: String, k: String }
 struct DayData: Decodable {
     let header: String, rel: String, lunar: String, size: String, gz: String

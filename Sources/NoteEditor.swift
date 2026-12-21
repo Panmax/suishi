@@ -1,0 +1,359 @@
+import AppKit
+import SwiftUI
+
+struct NoteEditor: View {
+    static let anchorID = "note-editor"
+    @ObservedObject var model: AppModel
+    let day: YMD
+    @State private var control = EditorControl()
+    @State private var more = false
+
+    var body: some View {
+        let raw = model.notes[day.key]?.t ?? ""
+        let list = Checklist(raw)
+        VStack(spacing: 7) {
+            HStack(spacing: 6) {
+                Text("记录").font(.system(size: 11.5)).foregroundStyle(T.ink2)
+                if list.total > 0 {
+                    Text(list.total == list.completed ? "已全部完成" : "\(list.completed) / \(list.total)")
+                        .font(.system(size: 11.5, weight: .medium)).monospacedDigit().foregroundStyle(T.green)
+                        .accessibilityLabel("共 \(list.total) 项，已完成 \(list.completed) 项")
+                }
+                Spacer(minLength: 2)
+                Button { control.textView?.toggleList() } label: {
+                    Label("待办", systemImage: "checklist")
+                        .font(.system(size: 12)).foregroundStyle(T.red)
+                        .padding(.horizontal, 7).frame(height: 23).background(RoundedRectangle(cornerRadius: 6).fill(T.redSoft))
+                }.buttonStyle(.plain).disabled(!model.notesAvailable)
+                    .help("添加待办，或将选中行在文字与待办之间切换（⇧⌘L）")
+                if day >= model.today && list.hasReminder {
+                    ReminderButton(model: model, reminders: model.reminders, day: day)
+                }
+                IconButton(system: "ellipsis") { more.toggle() }
+                    .frame(width: 24, height: 22)
+                    .accessibilityLabel("标记与纪念日").help("标记与纪念日")
+                    .popover(isPresented: $more, arrowEdge: .top) {
+                        VStack(spacing: 12) {
+                            MarkPicker(model: model, day: day).disabled(!model.notesAvailable)
+                            Divider()
+                            Button {
+                                more = false
+                                model.editAnniversary()
+                            } label: {
+                                Label("为这天添加纪念日", systemImage: "bookmark")
+                                    .font(.system(size: 12)).foregroundStyle(T.ink2)
+                            }.buttonStyle(.plain).disabled(!model.anniversaries.available)
+                        }.padding(14).frame(width: 196).background(T.card)
+                    }
+            }.frame(height: 23).fixedSize(horizontal: false, vertical: true)
+            ZStack(alignment: .topLeading) {
+                ChecklistField(model: model, day: day, control: control, raw: raw)
+                if raw.isEmpty {
+                    Text(!model.notesAvailable ? "本机记录暂时无法读取" :
+                         model.openedReminder == day && !model.openedAnniversary ? "这天的记录已清空" : "写点什么…  ⏎ 开始编辑，自动保存")
+                        .font(.system(size: 13)).foregroundStyle(T.mute)
+                        .padding(.horizontal, 11).padding(.vertical, 8).allowsHitTesting(false)
+                }
+            }
+            .frame(height: 126)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(T.work))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .onReceive(model.$focusTick.dropFirst()) { _ in control.textView?.focusEnd() }
+        .onReceive(model.toggleChecklist) { _ in control.textView?.toggleList() }
+    }
+}
+
+private final class EditorControl {
+    weak var textView: ChecklistTextView?
+}
+
+private struct ChecklistField: NSViewRepresentable {
+    let model: AppModel
+    let day: YMD
+    let control: EditorControl
+    let raw: String
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .overlay
+        scroll.autohidesScrollers = true
+        let view = ChecklistTextView(frame: .zero)
+        view.configure()
+        view.onEdit = { [weak model, weak scroll, day] text in
+            model?.setNote(day, text: text)
+            // The detail card has its own scroll view. Moving only the inner caret
+            // can leave the new line below the card on compact panels.
+            if let scroll, scroll.visibleRect.height + 1 < scroll.bounds.height {
+                model?.revealEditor.send()
+            }
+        }
+        view.autoresizingMask = [.width]
+        scroll.documentView = view
+        control.textView = view
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let view = scroll.documentView as? ChecklistTextView else { return }
+        view.isEditable = model.notesAvailable
+        view.load(raw, palette: model.paletteID)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
+}
+
+/// Keep real characters in NSTextStorage. Checkboxes cover the six-character
+/// markers, so copy, paste, selection and undo use ordinary plain-text ranges.
+final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDelegate {
+    var onEdit: ((String) -> Void)?
+    private var snapshot = Checklist("")
+    private var palette = ""
+    private var buttons: [NSButton] = []
+    private var drawingButtons = false
+    private var editedRange: NSRange?
+    private let history = UndoManager()
+    override var undoManager: UndoManager? { history }
+    private let bodyFont = NSFont.systemFont(ofSize: 13)
+    private let markerFont = NSFont.monospacedSystemFont(ofSize: 6, weight: .regular)
+    private var indent: CGFloat { (Checklist.open as NSString).size(withAttributes: [.font: markerFont]).width }
+
+    func configure() {
+        isRichText = false
+        delegate = self
+        textStorage?.delegate = self
+        importsGraphics = false
+        allowsUndo = true
+        isAutomaticTextReplacementEnabled = false
+        isAutomaticDashSubstitutionEnabled = false
+        isVerticallyResizable = true
+        isHorizontallyResizable = false
+        drawsBackground = false
+        textContainerInset = NSSize(width: 6, height: 7)
+        textContainer?.widthTracksTextView = true
+        textContainer?.containerSize.height = .greatestFiniteMagnitude
+        maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        font = bodyFont
+        setAccessibilityLabel("当天记录")
+        setAccessibilityHelp("选中一行或多行，按 Shift Command L 切换待办。")
+    }
+
+    func load(_ raw: String, palette name: String) {
+        guard !hasMarkedText() else { return }
+        let changed = !snapshot.text.isEqual(to: raw)
+        guard changed || palette != name else { return }
+        palette = name
+        if changed {
+            history.removeAllActions()
+            string = raw
+            snapshot = Checklist(raw)
+            setSelectedRange(NSRange(location: 0, length: 0))
+        }
+        insertionPointColor = NSColor(T.red)
+        editedRange = nil
+        applyStyle()
+    }
+
+    func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
+                     range: NSRange, changeInLength delta: Int) {
+        guard editedMask.contains(.editedCharacters) else { return }
+        // An IME or a multi-range replacement can report several edits before didChangeText.
+        editedRange = editedRange == nil ? range : NSRange(location: 0, length: textStorage.length)
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        commit()
+    }
+
+    override func unmarkText() {
+        super.unmarkText()
+        commit()
+    }
+
+    private func commit() {
+        guard !hasMarkedText(), !snapshot.text.isEqual(to: string) else { return }
+        let hadTasks = !snapshot.tasks.isEmpty
+        snapshot = Checklist(string)
+        if hadTasks || !snapshot.tasks.isEmpty { applyStyle(in: editedRange) }
+        editedRange = nil
+        onEdit?(string)
+    }
+
+    private func applyStyle(in edits: NSRange? = nil) {
+        guard let storage = textStorage else { return }
+        let plain = NSMutableParagraphStyle()
+        plain.minimumLineHeight = 22
+        let item = NSMutableParagraphStyle()
+        item.minimumLineHeight = 22
+        item.headIndent = indent
+        let attrs: [NSAttributedString.Key: Any] = [.font: bodyFont, .foregroundColor: NSColor(T.ink), .paragraphStyle: plain]
+        // Reformat only changed lines. Replacing every attribute would invalidate
+        // layout all the way back to the top for each keystroke at the bottom.
+        let changed = edits.map { snapshot.text.lineRange(for: $0) } ?? NSRange(location: 0, length: storage.length)
+        let muted = NSColor(T.mute)
+        storage.beginEditing()
+        storage.setAttributes(attrs, range: changed)
+        for task in snapshot.tasks where NSLocationInRange(task.start, changed) {
+            storage.addAttribute(.paragraphStyle, value: item, range: task.range)
+            storage.addAttributes([.font: markerFont, .foregroundColor: NSColor.clear], range: task.mark)
+            if task.done == true && task.body.length > 0 {
+                storage.addAttributes([.foregroundColor: muted, .strikethroughStyle: NSUnderlineStyle.single.rawValue], range: task.body)
+            }
+        }
+        storage.endEditing()
+        if edits == nil { defaultParagraphStyle = plain }
+        typingAttributes = attrs
+        needsLayout = true
+        if edits == nil { needsDisplay = true }
+    }
+
+    override func layout() {
+        super.layout()
+        positionButtons()
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        if let clip = enclosingScrollView?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            center.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: clip)
+        }
+    }
+
+    @objc private func scrolled() { needsLayout = true }
+
+    private func positionButtons() {
+        guard !drawingButtons, !hasMarkedText(), let layoutManager, let textContainer,
+              textContainer.size.width > 0, textStorage?.length == snapshot.text.length else { return }
+        drawingButtons = true
+        defer { drawingButtons = false }
+        // Keep only the controls in and just outside the viewport. The rest of
+        // the document is ordinary text, even for thousands of pasted items.
+        let visible = visibleRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y).insetBy(dx: 0, dy: -22)
+        let glyphs = layoutManager.glyphRange(forBoundingRect: visible, in: textContainer)
+        let chars = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        var count = 0
+        for (i, task) in snapshot.tasks.enumerated() {
+            if task.start >= NSMaxRange(chars) { break }
+            if task.start < chars.location { continue }
+            if count >= buttons.count {
+                let b = NSButton(title: "", target: self, action: #selector(check(_:)))
+                b.isBordered = false
+                b.imagePosition = .imageOnly
+                b.setButtonType(.momentaryChange)
+                addSubview(b)
+                buttons.append(b)
+            }
+            let button = buttons[count]
+            count += 1
+            let glyph = layoutManager.glyphIndexForCharacter(at: task.start)
+            let rect = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let done = task.done == true
+            let symbol = done ? "checkmark.circle.fill" : "circle"
+            button.tag = i
+            button.frame = NSRect(x: textContainerOrigin.x + 2, y: textContainerOrigin.y + rect.midY - 8, width: 21, height: 22)
+            button.contentTintColor = NSColor(done ? T.red : T.mute)
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+            button.setAccessibilityLabel((done ? "恢复待办，" : "标记完成，") + snapshot.text.substring(with: task.body))
+            button.isEnabled = isEditable
+        }
+        while buttons.count > count { buttons.removeLast().removeFromSuperview() }
+    }
+
+    func performUndo(redo: Bool) {
+        guard isEditable, !hasMarkedText() else { return }
+        breakUndoCoalescing()
+        if redo { history.redo() } else { history.undo() }
+    }
+
+    func focusEnd() {
+        guard isEditable else { return }
+        window?.makeFirstResponder(self)
+        setSelectedRange(NSRange(location: (string as NSString).length, length: 0))
+        scrollRangeToVisible(selectedRange())
+    }
+
+    private func replace(_ range: NSRange, with value: String, select: NSRange) {
+        guard isEditable, !hasMarkedText() else { return }
+        breakUndoCoalescing()
+        insertText(value, replacementRange: range)
+        breakUndoCoalescing()
+        setSelectedRange(select)
+    }
+
+    @objc private func check(_ sender: NSButton) {
+        guard snapshot.tasks.indices.contains(sender.tag), !hasMarkedText() else { return }
+        let line = snapshot.tasks[sender.tag]
+        let selection = selectedRange()
+        let origin = visibleRect.origin
+        window?.makeFirstResponder(self)
+        replace(line.mark, with: line.done == true ? Checklist.open : Checklist.checked, select: selection)
+        scroll(origin)
+    }
+
+    func toggleList() {
+        guard isEditable, !hasMarkedText() else { return }
+        let selection = selectedRange()
+        let text = snapshot.text
+        if window?.firstResponder !== self && selection.length == 0 && text.length > 0 {
+            let last = Checklist.Line(text, at: text.length)
+            let extra = last.range.length == 0 ? Checklist.open : "\n" + Checklist.open
+            focusEnd()
+            replace(selectedRange(), with: extra, select: NSRange(location: text.length + extra.utf16.count, length: 0))
+        } else {
+            window?.makeFirstResponder(self)
+            let edit = snapshot.conversion(selection)
+            replace(edit.range, with: edit.replacement, select: edit.selection)
+        }
+        scrollRangeToVisible(selectedRange())
+    }
+
+    // A checkbox is atomic when navigating: never type inside its hidden prefix.
+    func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange old: NSRange,
+                  toCharacterRange next: NSRange) -> NSRange {
+        let text = snapshot.text
+        guard next.length == 0, next.location <= text.length, textStorage?.length == text.length,
+              !snapshot.tasks.isEmpty, !hasMarkedText() else { return next }
+        let line = Checklist.Line(text, at: next.location)
+        guard line.done != nil, next.location < line.body.location else { return next }
+        if old.length == 0, old.location == line.body.location, line.start > 0,
+           next.location == old.location - 1 {
+            let previous = Checklist.Line(text, at: line.start - 1)
+            return NSRange(location: NSMaxRange(previous.range), length: 0)
+        }
+        return NSRange(location: line.body.location, length: 0)
+    }
+
+    override func insertNewline(_ sender: Any?) {
+        let sel = selectedRange()
+        guard sel.length == 0, !hasMarkedText() else { super.insertNewline(sender); return }
+        let line = Checklist.Line(snapshot.text, at: sel.location)
+        guard line.done != nil else { super.insertNewline(sender); return }
+        if snapshot.text.substring(with: line.body).trimmingCharacters(in: .whitespaces).isEmpty {
+            replace(line.range, with: "", select: NSRange(location: line.start, length: 0))
+        } else if sel.location >= line.body.location {
+            replace(sel, with: "\n" + Checklist.open, select: NSRange(location: sel.location + 1 + Checklist.width, length: 0))
+        } else { super.insertNewline(sender) }
+        scrollRangeToVisible(selectedRange())
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        let sel = selectedRange()
+        if sel.length == 0 && !hasMarkedText() {
+            let line = Checklist.Line(snapshot.text, at: sel.location)
+            if line.done != nil && sel.location == line.body.location {
+                replace(line.mark, with: "", select: NSRange(location: line.start, length: 0))
+                return
+            }
+        }
+        super.deleteBackward(sender)
+    }
+}

@@ -58,6 +58,23 @@ enum SyncSelfTest {
         let localData = try? Data(contentsOf: a.localURL)
         check(localData != nil && (try? JSONDecoder().decode(NotesFile.self, from: localData!))?.notes[d2.key]?.c == 5, "本机副本同时更新（断网也不丢）")
 
+        let list = "周六早上\n- [ ] 买菜\n- [x] 预约"
+        a.setNote(d2, text: list); a.syncNowBlocking(); b.syncNowBlocking()
+        check(b.note(d2)?.t == list && b.note(d2)?.c == 5, "混排清单原文和标记同步到另一台 Mac")
+        tick()
+        let completed = list.replacingOccurrences(of: "[ ]", with: "[x]")
+        b.setNote(d2, text: completed); b.syncNowBlocking(); a.syncNowBlocking()
+        check(a.note(d2)?.t == completed, "另一台 Mac 勾选后同步完成状态")
+        let exported = tmp.appendingPathComponent("checklist.json")
+        do {
+            try a.exportNotes(to: exported)
+            let original = try Data(contentsOf: exported)
+            let imported = device("checklist-import")
+            let count = imported.importData(original)
+            check(count > 0 && imported.note(d2)?.t == completed && imported.note(d2)?.c == 5,
+                  "导出再导入，保留清单文字、颜色和完成状态")
+        } catch { check(false, "清单导出失败 \(error)") }
+
         // —— 1.0.x notes carry no timestamp: the same day on two Macs must keep both texts ——
         let d5 = YMD(2027, 1, 5)
         AppModel.cloudRootOverride = tmp.appendingPathComponent("cloud2")

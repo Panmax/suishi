@@ -421,6 +421,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         if let tv = panel.firstResponder as? NSTextView, tv.hasMarkedText() { return false }
         let flags = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags.contains(.command) {
+            if flags.intersection([.shift, .option, .control]) == .shift, Int(e.keyCode) == kVK_ANSI_L,
+               model.overlay == .none, model.rangeEnd == nil, model.notesAvailable {
+                model.toggleChecklist.send()
+                return true
+            }
+            if let editor = panel.firstResponder as? ChecklistTextView, Int(e.keyCode) == kVK_ANSI_Z,
+               flags.intersection([.option, .control]).isEmpty {
+                editor.performUndo(redo: flags.contains(.shift))
+                return true
+            }
             // No main menu in a menu-bar app, so the standard edit shortcuts are routed by hand.
             if editing, let ch = e.charactersIgnoringModifiers?.lowercased() {
                 let edit: [String: Selector] = [

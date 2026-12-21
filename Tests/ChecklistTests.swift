@@ -1,0 +1,157 @@
+import AppKit
+import SwiftUI
+
+@MainActor enum ChecklistTests {
+    static func compactPanel(_ model: AppModel, check: (Bool, String) -> Void) {
+        let size = CGSize(width: 330, height: 640)
+        model.resizePanel(to: size)
+        model.welcome = false
+        model.weekNo = true
+        model.select(YMD(2026, 11, 28))
+        let text = "今晚包饺子。\n- [x] 确认时间\n- [ ] 买肉馅\n- [ ] 拿围巾\n- [ ] 拿大衣"
+        model.setNote(model.selected, text: text)
+        let host = NSHostingView(rootView: RootView(model: model))
+        let bounds = NSRect(origin: NSPoint(x: -20000, y: -20000), size: size)
+        host.frame = NSRect(origin: .zero, size: size)
+        let panel = SuishiPanel(calendarFrame: bounds)
+        panel.isReleasedWhenClosed = false
+        panel.contentView = host
+        panel.setFrameOrigin(bounds.origin)
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        func editor(_ v: NSView) -> ChecklistTextView? {
+            if let field = v as? ChecklistTextView { return field }
+            for child in v.subviews {
+                if let field = editor(child) { return field }
+            }
+            return nil
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        model.toggleChecklist.send()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let field = editor(host)
+        check(model.note(model.selected)?.t == text + "\n- [ ] ", "未在编辑时快捷键在末尾追加一项")
+        check((field?.visibleRect.height ?? 0) >= 125, "紧凑面板新增待办后，光标和整块记录区可见")
+    }
+
+    static func run(check: (Bool, String) -> Void) {
+        let raw = "👩🏽‍🚀 出发\r\n- [X] 已取票\r\n- [ ] 带证件\r\n- [ ] "
+        let mixed = Checklist(raw)
+        check(mixed.completed == 1 && mixed.total == 2 && mixed.hasReminder, "混排按行统计，空白项目不计数")
+        check(mixed.display(forReminder: false) == "👩🏽‍🚀 出发\r\n☑ 已取票\r\n☐ 带证件\r\n☐ ", "列表显示完成状态，不泄露控制语法")
+        check(Reminder.preview("- [x] 先前内容\n- [ ] 待办理\n- [x] 隐藏") == "待办理", "通知预览不含已完成的首尾行")
+        check(Checklist("- [X] 已完成\n- [ ] \n").hasReminder == false, "没有需提醒的正文")
+        let old = "文本 [x] A\n- [ ]缺少空格\n[ ] 原样\n- [a] B\n  - [x] 引用"
+        check(Checklist(old).tasks.isEmpty && Checklist(old).display(forReminder: false) == old, "老记录和非标准前缀不改写")
+        let data = AppModel.encode(["2026-12-21": Note(t: raw, c: 3)])!
+        let file = try! JSONDecoder().decode(NotesFile.self, from: data)
+        check(file.v == 2 && file.notes["2026-12-21"]?.t == raw && file.notes["2026-12-21"]?.c == 3, "沿用 v2 原文备份，保留 CRLF、表情及颜色")
+        let plain = Checklist("甲\n\n乙\n丙")
+        let a = plain.conversion(NSRange(location: 0, length: 5))
+        check(plain.text.replacingCharacters(in: a.range, with: a.replacement) == "- [ ] 甲\n- [ ] \n- [ ] 乙\n丙", "批量转换不误带下一行")
+        let b = Checklist("标题\n- [x] 带伞\n- [ ] 约车")
+        let edit = b.conversion(NSRange(location: 3, length: b.text.length - 3))
+        check(edit.replacement == "带伞\n约车", "选中清单批量恢复为文字")
+        let trailing = Checklist("标题\n").conversion(NSRange(location: 3, length: 0))
+        check(trailing.replacement == "- [ ] " && trailing.selection.location == 9, "文末空行可直接插入待办")
+
+        let engine = LunarEngine()
+        var counts = [Int: Int](), valid = true
+        for year in 2026...2035 {
+            for month in 1...12 {
+                let cells = engine.month(year, month)!.displayedCells
+                counts[cells.count / 7, default: 0] += 1
+                let all = cells.filter(\.inMonth).map(\.d)
+                valid = valid && cells.count % 7 == 0 && cells.suffix(7).contains(where: \.inMonth)
+                    && all == Array(1...YMD.daysIn(year, month))
+            }
+        }
+        check(valid && counts == [4: 1, 5: 93, 6: 26], "连续 120 个月只显示必要周，日期完整且不重复")
+
+        let view = ChecklistTextView(frame: NSRect(x: 0, y: 0, width: 308, height: 126))
+        view.configure()
+        let window = SuishiPanel(calendarFrame: NSRect(x: -20000, y: -20000, width: 308, height: 126))
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        var stored = ""
+        view.onEdit = { stored = $0 }
+        view.load(raw, palette: "xuan")
+        check(stored.isEmpty && view.string == raw, "加载不触发一次伪编辑")
+        window.makeFirstResponder(view)
+        view.layoutSubtreeIfNeeded()
+        let boxes = view.subviews.compactMap { $0 as? NSButton }.sorted { $0.tag < $1.tag }
+        check(boxes.count == 3, "原生勾选控件覆盖每个标记")
+        boxes.first?.performClick(nil)
+        check(stored == raw.replacingOccurrences(of: "[X]", with: "[ ]"), "只修改点击的那一行")
+        view.performUndo(redo: false)
+        check(view.string == raw && stored == raw, "撤销勾选还原原有大小写与换行符")
+        view.performUndo(redo: true)
+        check(stored == raw.replacingOccurrences(of: "[X]", with: "[ ]"), "重做勾选")
+        view.load("甲\n乙", palette: "xuan")
+        view.performUndo(redo: false)
+        check(view.string == "甲\n乙", "切换记录后不能撤销到别的日期")
+        view.selectAll(nil)
+        view.toggleList()
+        check(stored == "- [ ] 甲\n- [ ] 乙", "多行转换一次写入")
+        view.performUndo(redo: false)
+        check(stored == "甲\n乙", "一次撤销整批转换")
+        view.load("- [x] 👩🏽‍🚀", palette: "xuan")
+        view.focusEnd()
+        view.insertNewline(nil)
+        check(stored == "- [x] 👩🏽‍🚀\n- [ ] ", "已完成行回车新建未完成行")
+        view.insertNewline(nil)
+        check(stored == "- [x] 👩🏽‍🚀\n", "空行回车退出待办")
+        view.toggleList()
+        view.deleteBackward(nil)
+        check(stored == "- [x] 👩🏽‍🚀\n", "退格一次去除行首标记")
+        view.load("- [ ] 取票\n- [x] 买菜", palette: "xuan")
+        view.focusEnd()
+        let previous = stored
+        let useSelection = NSRange(location: NSNotFound, length: 0)
+        view.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0), replacementRange: useSelection)
+        check(view.hasMarkedText() && stored == previous, "组词中不保存未上屏的拼音")
+        view.insertText("拼", replacementRange: useSelection)
+        check(stored == "- [ ] 取票\n- [x] 买菜拼", "选字提交后保存最终汉字")
+        view.load("", palette: "xuan")
+        for c in "- [ ] 记一笔" { view.insertText(String(c), replacementRange: useSelection) }
+        view.layoutSubtreeIfNeeded()
+        check(stored == "- [ ] 记一笔" && view.subviews.compactMap { $0 as? NSButton }.count == 1, "逐字输入行首语法变为待办")
+        view.load("昨天\r\n- [ ] 取票\n- [x] 买菜", palette: "xuan")
+        let start = ("昨天\r\n" as NSString).length + Checklist.width
+        view.setSelectedRange(NSRange(location: start + 1, length: 0))
+        view.moveToLeftEndOfLine(nil)
+        check(view.selectedRange().location == start, "行首快捷键落在勾选框后的可编辑正文")
+        view.setSelectedRange(NSRange(location: start, length: 0))
+        view.moveLeft(nil)
+        check(view.selectedRange().location == 2, "左移跳过行首标记和完整 CRLF 实际位置 \(view.selectedRange().location)")
+        view.setSelectedRange(NSRange(location: 2, length: 0))
+        view.moveRight(nil)
+        check(view.selectedRange().location == start, "右移跳过行首标记")
+        view.setSelectedRange(NSRange(location: start, length: 0))
+        view.insertText("前往", replacementRange: useSelection)
+        let end = (view.string as NSString).length
+        let attrs = view.textStorage!
+        check(attrs.attribute(.foregroundColor, at: start - 1, effectiveRange: nil) as? NSColor == .clear
+              && attrs.attribute(.foregroundColor, at: start, effectiveRange: nil) as? NSColor != .clear
+              && attrs.attribute(.strikethroughStyle, at: end - 1, effectiveRange: nil) != nil, "局部重绘只隐藏标记，并保留相邻待办的完成样式")
+        let long = (1...300).map { "- [ ] 条目\($0)" }.joined(separator: "\n")
+        let scroll = NSScrollView(frame: window.contentView!.bounds)
+        window.contentView = scroll
+        view.autoresizingMask = .width
+        scroll.documentView = view
+        view.load(long, palette: "xuan")
+        view.focusEnd()
+        view.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        let last = view.subviews.compactMap { $0 as? NSButton }
+        check(last.count < 12 && last.contains { $0.tag == 299 }, "滚到末尾只创建可见行附近的按钮")
+        last.first { $0.tag == 299 }?.performClick(nil)
+        check(stored == long.replacingOccurrences(of: "[ ] 条目300", with: "[x] 条目300"), "长清单复用按钮不会勾错项目")
+        view.scroll(.zero)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        check(view.subviews.compactMap { $0 as? NSButton }.contains { $0.tag == 0 }, "滚回开头更新勾选控件")
+    }
+}

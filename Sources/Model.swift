@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import Combine
 import ServiceManagement
 
 struct Note: Codable, Equatable {
@@ -90,6 +91,8 @@ final class AppModel: ObservableObject {
     private(set) var needsSave = false
     private var savedData: Data?     // last known good bytes, nil for a new store
     @Published var focusTick = 0
+    let toggleChecklist = PassthroughSubject<Void, Never>()
+    let revealEditor = PassthroughSubject<Void, Never>()
     @Published var holidayStatus = ""
     @Published var holidaySyncing = false
     lazy var holidaySync = HolidaySync(model: self)
@@ -127,7 +130,8 @@ final class AppModel: ObservableObject {
     @Published var screenLimit = CGSize(width: CGFloat.infinity, height: .infinity)
     var shownW: CGFloat { min(panelW, screenLimit.width) }
     var shownH: CGFloat { min(panelH, screenLimit.height) }
-    var cellHeight: CGFloat { min(64, max(44, 46 * shownW / PANEL_W)) }
+    /// Fixed for a given panel size. Never animate the detail card as the number of weeks changes.
+    var monthHeight: CGFloat { min(348, max(246, (246 * shownW / PANEL_W).rounded())) }
     @Published var syncStatus = ""
     /// Set when the panel is shown; month changes in the first moment (the jump back to today) are not animated.
     var shownAt = Date.distantPast
