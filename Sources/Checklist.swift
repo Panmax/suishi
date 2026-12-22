@@ -30,11 +30,26 @@ struct Checklist {
         }
     }
 
+    struct Summary: Equatable {
+        var total = 0
+        var completed = 0
+        var hasReminder = false
+    }
+
     let text: NSString
     var tasks: [Line] = []
     var total = 0
     var completed = 0
     var hasReminder = false
+    var summary: Summary { Summary(total: total, completed: completed, hasReminder: hasReminder) }
+
+    static func cellAccessibilitySuffix(_ raw: String) -> String {
+        if raw.isEmpty { return " · 已标记" }
+        if (raw as NSString).length <= 120 {
+            return " · 记录：" + Checklist(raw).display(forReminder: false)
+        }
+        return " · 记录：" + Checklist(String(raw.prefix(120))).display(forReminder: false) + "…"
+    }
 
     init(_ raw: String) {
         text = raw as NSString

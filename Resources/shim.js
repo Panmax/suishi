@@ -97,14 +97,16 @@ var SUISHI = (function () {
     if (n === 2) return '后天'; if (n === -2) return '前天';
     return n > 0 ? n + ' 天后' : (-n) + ' 天前';
   }
+  function normHolName(s) { return String(s || '').replace(/节$/, ''); }
   function holidayBlocks(y) {
     var out = [];
-    [y, y + 1].forEach(function (yy) {
+    [y - 1, y, y + 1].forEach(function (yy) {
       var list = holidaysOf(yy).filter(function (h) { return !h.w; });
       list.sort(function (a, b) { return utc(a.d[0], a.d[1], a.d[2]) - utc(b.d[0], b.d[1], b.d[2]); });
       list.forEach(function (h) {
         var last = out[out.length - 1];
-        if (last && last.target === h.t && diff(last.end, h.d) === 1) { last.end = h.d; last.len++; }
+        var same = last && (last.target === h.t || normHolName(last.name) === normHolName(h.n));
+        if (same && diff(last.end, h.d) === 1) { last.end = h.d; last.len++; }
         else out.push({ name: h.n, start: h.d, end: h.d, len: 1, target: h.t });
       });
     });
@@ -177,11 +179,11 @@ var SUISHI = (function () {
       var hol = [[pending ? pending + ' 年放假安排尚未公布（通常前一年 11 月发布，发布后自动同步）'
         : !hasData(y) ? '暂无 ' + y + ' 年的放假数据（收录 2001 年起）' : '暂无已公布的放假安排', 'mute']];
       if (blocks.length) {
-        var b = blocks[0];
+        var b = blocks[0], span = md(b.start) + (b.len > 1 ? '–' + md(b.end) : '');
         if (diff(b.start, self) >= 0) {
-          hol = [['正在放' + b.name + '假（' + md(b.start) + '–' + md(b.end) + '，共 ' + b.len + ' 天），还剩 ', ''], [String(diff(self, b.end) + 1), 'em'], [' 天', '']];
+          hol = [['正在放' + b.name + '假（' + span + '，共 ' + b.len + ' 天），还剩 ', ''], [String(diff(self, b.end) + 1), 'em'], [' 天', '']];
         } else {
-          hol = [[b.name + ' · ' + md(b.start) + (b.len > 1 ? '–' + md(b.end) : '') + '，共 ' + b.len + ' 天，还有 ', ''], [String(diff(self, b.start)), 'em'], [' 天', '']];
+          hol = [[b.name + ' · ' + span + '，共 ' + b.len + ' 天，还有 ', ''], [String(diff(self, b.start)), 'em'], [' 天', '']];
         }
       }
       var lmObj = LunarMonth.fromYm(L.getYear(), L.getMonth());

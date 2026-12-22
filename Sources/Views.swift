@@ -3,7 +3,7 @@ import AppKit
 
 let PANEL_W: CGFloat = 360          // default size
 let PANEL_H: CGFloat = 720
-let PANEL_MIN = CGSize(width: 330, height: 560)
+let PANEL_MIN = CGSize(width: 330, height: 620)
 let PANEL_MAX = CGSize(width: 640, height: 1000)
 let PANEL_PRESETS: [(String, CGSize)] = [("紧凑", CGSize(width: 330, height: 640)), ("标准", CGSize(width: 360, height: 720)), ("宽大", CGSize(width: 440, height: 800))]
 /// Preset sizes before 1.3.1 were too short for the note box; someone who picked one gets the new one.
@@ -294,7 +294,7 @@ struct MonthGrid: View {
                             .onTapGesture { model.select(d, shift: NSEvent.modifierFlags.contains(.shift)) }
                             .help(c.tip + (marked.contains(d) ? " · 有纪念日" : "") + " · ⇧ 点击另一天计算间隔")
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(c.m)月\(c.d)日 \(c.tip)\(marked.contains(d) ? " · 纪念日" : "")\(note.map { $0.t.isEmpty ? " · 已标记" : " · 记录：" + Checklist($0.t).display(forReminder: false) } ?? "")")
+                            .accessibilityLabel("\(c.m)月\(c.d)日 \(c.tip)\(marked.contains(d) ? " · 纪念日" : "")\(note.map { Checklist.cellAccessibilitySuffix($0.t) } ?? "")")
                             .accessibilityAddTraits(d == model.selected ? [.isButton, .isSelected] : .isButton)
                             .accessibilityAction { model.select(d) }
                     }
@@ -371,6 +371,7 @@ struct DetailCard: View {
     /// Content continues below the visible part of the card. A Bool, so scrolling only re-renders the card
     /// when it crosses the threshold.
     @State private var more = false
+    @State private var focusedTick = 0
     var body: some View {
         GeometryReader { outer in
             ScrollViewReader { proxy in
@@ -381,13 +382,23 @@ struct DetailCard: View {
                     }
                     .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .id("detail-top")
                     .background(GeometryReader { g in
                         // compared against the card height here, so resizing the panel re-evaluates it too
                         Color.clear.preference(key: MoreBelowKey.self, value: g.frame(in: .named("detail")).maxY - outer.size.height > 1)
                     })
                 }
                 .coordinateSpace(name: "detail")
-                .id("\(model.selected.key)|\(model.rangeEnd?.key ?? "")")
+                .onAppear { focusedTick = model.focusTick }
+                .onChange(of: model.selected) { _, newDay in
+                    guard model.openedReminder != newDay, model.focusTick == focusedTick else { return }
+                    var tx = Transaction(); tx.disablesAnimations = true
+                    withTransaction(tx) { proxy.scrollTo("detail-top", anchor: .top) }
+                }
+                .onChange(of: model.rangeEnd != nil) { _, _ in
+                    var tx = Transaction(); tx.disablesAnimations = true
+                    withTransaction(tx) { proxy.scrollTo("detail-top", anchor: .top) }
+                }
                 .onPreferenceChange(MoreBelowKey.self) { more = $0 }
                 .onChange(of: model.readTick, initial: true) { _, tick in
                     guard let target = model.openedReminder else { return }
@@ -404,7 +415,8 @@ struct DetailCard: View {
                 .onReceive(model.revealEditor) {
                     proxy.scrollTo(NoteEditor.anchorID, anchor: .center)
                 }
-                .onReceive(model.$focusTick.dropFirst()) { _ in
+                .onChange(of: model.focusTick) { _, tick in
+                    focusedTick = tick
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(NoteEditor.anchorID, anchor: .bottom) }
                 }
                 // the scroll view has no visible scroller: a soft bottom edge says "there is more below"
@@ -752,7 +764,10 @@ struct PickerOverlay: View {
                     ForEach(1...12, id: \.self) { m in
                         let cur = y == model.viewY && m == model.viewM
                         let isNow = y == model.today.y && m == model.today.m
-                        Button { model.viewY = y; model.viewM = m; model.overlay = .none } label: {
+                        Button {
+                            let d = min(model.selected.d, YMD.daysIn(y, m))
+                            model.jump(to: YMD(y, m, d))
+                        } label: {
                             let tag = ev?.months[safe: m - 1]
                             VStack(spacing: 1) {
                                 Text(names[m - 1] + "月").font(T.serif(14)).foregroundStyle(cur ? T.paper : T.ink)
@@ -878,9 +893,11 @@ struct NotesOverlay: View {
     @State private var q = ""
     var body: some View {
         let today = model.today.key
-        let items = model.visibleNotes.filter { YMD(key: $0.key) != nil && (q.isEmpty || $0.value.t.localizedCaseInsensitiveContains(q)) }.sorted { $0.key < $1.key }
-        let up = items.filter { $0.key >= today }
-        let past = items.filter { $0.key < today }.reversed()
+        let all = model.sortedVisibleNotes
+        let items = q.isEmpty ? all : all.filter { $0.note.t.localizedCaseInsensitiveContains(q) }
+        let split = items.firstIndex { $0.key >= today } ?? items.endIndex
+        let up = items[split...]
+        let past = items[..<split].reversed()
         VStack(spacing: 10) {
             TextField("搜索记录…", text: $q)
                 .textFieldStyle(.plain).font(.system(size: 13))
@@ -892,8 +909,8 @@ struct NotesOverlay: View {
                         Text(q.isEmpty ? "还没有记录。选中某天，在下方写点什么。" : "没有匹配的记录")
                             .font(.system(size: 12)).foregroundStyle(T.mute).frame(maxWidth: .infinity).padding(.top, 40)
                     }
-                    if !up.isEmpty { section("即将到来"); ForEach(up, id: \.key) { row($0.key, $0.value) } }
-                    if !past.isEmpty { section("过去"); ForEach(Array(past), id: \.key) { row($0.key, $0.value) } }
+                    if !up.isEmpty { section("即将到来"); ForEach(up) { row($0) } }
+                    if !past.isEmpty { section("过去"); ForEach(past) { row($0) } }
                 }
             }
         }
@@ -901,8 +918,8 @@ struct NotesOverlay: View {
     func section(_ t: String) -> some View {
         SectionTitle(title: t).padding(.top, 4)
     }
-    func row(_ k: String, _ n: Note) -> some View {
-        let d = YMD(key: k) ?? model.today
+    func row(_ item: AppModel.IndexedNote) -> some View {
+        let d = item.day, n = item.note
         let meta = model.engine.noteMeta(d)
         return Button { model.overlay = .none; model.select(d) } label: {
             HStack(alignment: .top, spacing: 10) {
@@ -913,7 +930,7 @@ struct NotesOverlay: View {
                     Text(meta?.lunar ?? "").font(.system(size: 10.5)).foregroundStyle(T.mute)
                 }
                 .frame(width: 84, alignment: .leading)
-                Text(n.t.isEmpty ? "（仅标记 · \(T.markNames[safe: n.c] ?? "")）" : Checklist(n.t).display(forReminder: false))
+                Text(n.t.isEmpty ? "（仅标记 · \(T.markNames[safe: n.c] ?? "")）" : model.notePreview(for: item))
                     .font(.system(size: 12.5)).foregroundStyle(n.t.isEmpty ? T.mute : T.ink)
                     .lineLimit(4).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -1002,6 +1019,9 @@ struct SettingsOverlay: View {
                     toggle("登录时自动打开", loginHint,
                            Binding(get: { model.launchAtLogin }, set: { model.toggleLaunchAtLogin($0) }))
                         .disabled(!model.canToggleLogin)
+                    if model.loginFailed {
+                        hint("无法更改登录自动打开设置，请确认岁时位于「应用程序」文件夹后重试。", error: true)
+                    }
                     sep
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -1012,6 +1032,9 @@ struct SettingsOverlay: View {
                         if model.holidaySyncing { ProgressView().controlSize(.small) }
                         else { TextButton(title: "立即检查", color: T.red, size: 12) { model.holidaySync.check(force: true) } }
                     }.padding(.vertical, 9)
+                    if let issue = model.holidayIssue {
+                        hint(issue, error: true)
+                    }
                 }
                 if updates.started {
                     group {
@@ -1041,7 +1064,7 @@ struct SettingsOverlay: View {
                     TextButton(title: issue.rawValue + " · 重试", color: T.red) { model.retryNotes() }
                 }
                 Text("""
-                \(model.localIssue == nil ? (model.icloud ? "记录同步于 iCloud 云盘 / 岁时" : "记录保存在本机") + "（\(model.visibleNotes.count) 条）" : "本机记录异常，同步已暂停")
+                \(model.localIssue == nil ? (model.icloud ? "记录同步于 iCloud 云盘 / 岁时" : "记录保存在本机") + "（\(model.visibleNoteCount) 条）" : "本机记录异常，同步已暂停")
                 ← → 切换月份　⇧← → 切换年份　↑ ↓ 前后一周
                 ⌥← → 前后一天　T 回到今天　⏎ 写记录　esc 收起
                 ⇧+点击 计算间隔

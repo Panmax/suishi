@@ -225,3 +225,45 @@ test('跳转列表切换小年与洋节时使用当前设置', () => {
     reset();
   }
 });
+
+test('跨年元旦与单日假期：跨年总天数一致、内置与在线边界不拆段、单日不显示重复区间', () => {
+  try {
+    for (const online of [false, true]) {
+      useOnline(online);
+      for (let y = 2001; y < 2027; y++) {
+        const cDec = cellsOf(y, 12)[31];
+        const cJan = cellsOf(y + 1, 1)[1];
+        if (cDec.hol === 'off' && cJan.hol === 'off') {
+          const hDec = day(y, 12, 31).hol.map(x => x[0]).join('');
+          const hJan = day(y + 1, 1, 1).hol.map(x => x[0]).join('');
+          const lenDec = (hDec.match(/共 (\d+) 天/) || [])[1];
+          const lenJan = (hJan.match(/共 (\d+) 天/) || [])[1];
+          assert.equal(lenDec, lenJan, `${y}-12-31 (${hDec}) vs ${y + 1}-01-01 (${hJan}) [online=${online}]`);
+        }
+        const hNewYear = day(y + 1, 1, 1).hol.map(x => x[0]).join('');
+        assert.doesNotMatch(hNewYear, /(\d+月\d+日)–\1/, `${y + 1}-01-01 单日不应写成区间: ${hNewYear}`);
+      }
+      // 2023-12-30..2024-01-01 跨内置与在线年份边界也必须完整合并为 3 天
+      assert.match(day(2023, 12, 31).hol.map(x => x[0]).join(''), /12月30日–1月1日，共 3 天/);
+      assert.match(day(2024, 1, 1).hol.map(x => x[0]).join(''), /12月30日–1月1日，共 3 天/);
+      assert.match(day(2025, 1, 1).hol.map(x => x[0]).join(''), /（1月1日，共 1 天）/);
+    }
+    // 模拟未来周一元旦（2028-12-30..2029-01-01 连休 3 天）
+    const sim = JSON.parse(ONLINE);
+    sim.years['2028'] = { days: [
+      { date: '2028-01-01', name: '元旦', off: true },
+      { date: '2028-10-01', name: '国庆节', off: true },
+      { date: '2028-12-30', name: '元旦', off: true },
+      { date: '2028-12-31', name: '元旦', off: true },
+    ] };
+    sim.years['2029'] = { days: [
+      { date: '2029-01-01', name: '元旦', off: true },
+      { date: '2029-10-01', name: '国庆节', off: true },
+    ] };
+    S.setHolidayData(JSON.stringify(sim));
+    assert.match(day(2028, 12, 31).hol.map(x => x[0]).join(''), /12月30日–1月1日，共 3 天/);
+    assert.match(day(2029, 1, 1).hol.map(x => x[0]).join(''), /12月30日–1月1日，共 3 天/);
+  } finally {
+    useOnline(false);
+  }
+});

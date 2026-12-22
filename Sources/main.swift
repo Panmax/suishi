@@ -123,9 +123,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
         installKeyMonitor()
         registerHotkey()
+        model.isUserEditingNote = { [weak self] in
+            guard let self, let panel = self.panel else { return false }
+            return panel.isVisible && (panel.firstResponder is NSTextView)
+        }
         Updates.shared.isPanelVisible = { [weak self] in
             guard let self else { return true }
-            return self.keepOpen || self.panel.isVisible || self.model.needsSave || self.model.anniversaryDraft != nil
+            return self.keepOpen || self.panel.isVisible || self.model.needsSave ||
+                self.model.anniversaryDraft != nil || self.model.hasActiveCloudSync
         }
         Updates.shared.start()
         // live resize: keep the top-left corner where it is while dragging
@@ -138,9 +143,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                 self.panel.invalidateShadow()
             }.store(in: &bag)
         model.$selected.removeDuplicates().dropFirst().sink { [weak self] _ in
-            guard let self else { return }
-            self.focusTickSeen = self.model.focusTick
-            self.blurSoon()
+            guard let self, let panel = self.panel else { return }
+            if let editor = panel.firstResponder as? ChecklistTextView {
+                if editor.hasMarkedText() { editor.unmarkText() }
+                panel.makeFirstResponder(nil)
+            }
         }.store(in: &bag)
 
         // holiday data: check shortly after launch, then hourly (actual download at most once per ~20h)
@@ -334,10 +341,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         }
         positionPanel()
         if wasHidden && oldPage != model.overlay { panel.contentView?.layoutSubtreeIfNeeded() }
-        focusTickSeen = model.focusTick
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
-        blurSoon()
+        if panel.firstResponder is ChecklistTextView, model.overlay == .none { panel.makeFirstResponder(nil) }
         dlog("show key=\(panel.isKeyWindow) active=\(NSApp.isActive)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in dlog("show+0.3 key=\(self?.panel.isKeyWindow ?? false) active=\(NSApp.isActive)") }
         if outsideMonitor == nil {
@@ -355,17 +361,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         if event.type == .leftMouseDown, let statusFrame, statusFrame.contains(event.locationInWindow) { return }
         hidePanel()
     }
-
-    /// Keep keyboard navigation alive: the note editor only gets focus on ⏎ or a click.
-    func blurSoon() {
-        for delay in [0.0, 0.05, 0.2] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, self.model.focusTick == self.focusTickSeen else { return }
-                if self.panel.firstResponder is NSTextView, self.model.overlay == .none { self.panel.makeFirstResponder(nil) }
-            }
-        }
-    }
-    var focusTickSeen = 0
 
     func hidePanel() {
         guard panel.isVisible, !hiding else { return }
@@ -448,10 +443,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                 model.toggleChecklist.send()
                 return true
             }
-            if let editor = panel.firstResponder as? ChecklistTextView, Int(e.keyCode) == kVK_ANSI_Z,
-               flags.intersection([.option, .control]).isEmpty {
-                editor.performUndo(redo: flags.contains(.shift))
-                return true
+            if Int(e.keyCode) == kVK_ANSI_Z, flags.intersection([.option, .control]).isEmpty {
+                if let editor = panel.firstResponder as? ChecklistTextView {
+                    editor.performUndo(redo: flags.contains(.shift))
+                    return true
+                }
+                if !editing, model.overlay == .none, model.rangeEnd == nil, model.notesAvailable {
+                    model.undoChecklist.send(flags.contains(.shift))
+                    return true
+                }
             }
             // No main menu in a menu-bar app, so the standard edit shortcuts are routed by hand.
             if editing, let ch = e.charactersIgnoringModifiers?.lowercased() {
@@ -539,7 +539,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             case .anniversaries:
                 return "请选择岁时「纪念日」→「导出」生成的 .json 备份。\n本机纪念日会保留，相同版本会跳过。提醒设置不会导入。"
             case .notes:
-                return "请选择岁时「设置」→「导出记录」生成的 .json 备份。\n日期相同时，备份会替换本机当天的备忘、待办和颜色标记。"
+                return "请选择岁时「设置」→「导出记录」生成的 .json 备份。\n若同一天本机已有不同记录，导入前可选择保留较新修改或用备份覆盖。"
             }
         }
     }
@@ -575,14 +575,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                     alert.messageText = count > 0 ? "已导入 \(count) 个纪念日" : "没有新的纪念日"
                     alert.informativeText = count > 0 ? "提醒设置仅保存在本机，不随备份导入。" : "相同版本会自动跳过。本机纪念日未改动。"
                 case .notes:
-                    let count = model.importData(data)
+                    var mode: AppModel.ImportMode = .overwrite
+                    switch model.inspectImport(data) {
+                    case .failure(.invalid):
+                        alert.messageText = "无法识别这份记录备份"
+                        alert.informativeText = "请在岁时的「设置」中点「导出记录」，再选择生成的 .json 文件。\n纪念日备份请在「纪念日」中导入。"
+                        alert.runModal()
+                        return
+                    case .failure(.newer):
+                        alert.messageText = "记录版本较新，请升级岁时后再导入"
+                        alert.runModal()
+                        return
+                    case .failure(.write):
+                        alert.messageText = "导入失败，未写入本机记录。请检查文件和权限后重试。"
+                        alert.runModal()
+                        return
+                    case .success(let info) where info.conflicts > 0:
+                        let prompt = NSAlert()
+                        prompt.messageText = "有 \(info.conflicts) 天本机已有不同记录"
+                        prompt.informativeText = "备份共含 \(info.total) 条记录。相同日期可按修改时间保留较新的一份，或用备份直接覆盖（其余日期不受影响）。"
+                        prompt.addButton(withTitle: "按修改时间保留较新记录")
+                        prompt.addButton(withTitle: "用备份覆盖同日记录")
+                        prompt.addButton(withTitle: "取消")
+                        let choice = prompt.runModal()
+                        if choice == .alertFirstButtonReturn { mode = .keepNewer }
+                        else if choice == .alertSecondButtonReturn { mode = .overwrite }
+                        else { return }
+                    case .success:
+                        mode = .overwrite
+                    }
+                    let count = model.importData(data, mode: mode)
                     switch AppModel.ImportError(rawValue: count) {
                     case .invalid:
                         alert.messageText = "无法识别这份记录备份"
                         alert.informativeText = "请在岁时的「设置」中点「导出记录」，再选择生成的 .json 文件。\n纪念日备份请在「纪念日」中导入。"
                     case .newer: alert.messageText = "记录版本较新，请升级岁时后再导入"
                     case .write: alert.messageText = "导入失败，未写入本机记录。请检查文件和权限后重试。"
-                    case nil: alert.messageText = "已导入 \(count) 条记录"
+                    case nil:
+                        if count > 0 {
+                            alert.messageText = "已导入 \(count) 条记录"
+                        } else {
+                            alert.messageText = "没有需要更新的记录"
+                            alert.informativeText = "本机已有相同或更新的记录，未做改动。"
+                        }
                     }
                 }
             } catch AnniversaryError.invalid {

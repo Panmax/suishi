@@ -9,70 +9,130 @@ struct NoteEditor: View {
     @State private var more = false
 
     var body: some View {
-        let raw = model.notes[day.key]?.t ?? ""
-        let list = Checklist(raw)
         VStack(spacing: 7) {
-            HStack(spacing: 6) {
-                Text("记录").font(.system(size: 11.5)).foregroundStyle(T.ink2)
-                if list.total > 0 {
-                    Text(list.total == list.completed ? "已全部完成" : "\(list.completed) / \(list.total)")
-                        .font(.system(size: 11.5, weight: .medium)).monospacedDigit().foregroundStyle(T.green)
-                        .accessibilityLabel("共 \(list.total) 项，已完成 \(list.completed) 项")
-                }
-                Spacer(minLength: 2)
-                Button { control.textView?.toggleList() } label: {
-                    Label("待办", systemImage: "checklist")
-                        .font(.system(size: 12)).foregroundStyle(T.red)
-                        .padding(.horizontal, 7).frame(height: 23).background(RoundedRectangle(cornerRadius: 6).fill(T.redSoft))
-                }.buttonStyle(.plain).disabled(!model.notesAvailable)
-                    .help("添加待办，或将选中行在文字与待办之间切换（⇧⌘L）")
-                if day >= model.today && list.hasReminder {
-                    ReminderButton(model: model, reminders: model.reminders, day: day)
-                }
-                IconButton(system: "ellipsis") { more.toggle() }
-                    .frame(width: 24, height: 22)
-                    .accessibilityLabel("标记与纪念日").help("标记与纪念日")
-                    .popover(isPresented: $more, arrowEdge: .top) {
-                        VStack(spacing: 12) {
-                            MarkPicker(model: model, day: day).disabled(!model.notesAvailable)
-                            Divider()
-                            Button {
-                                more = false
-                                model.editAnniversary()
-                            } label: {
-                                Label("为这天添加纪念日", systemImage: "bookmark")
-                                    .font(.system(size: 12)).foregroundStyle(T.ink2)
-                            }.buttonStyle(.plain).disabled(!model.anniversaries.available)
-                        }.padding(14).frame(width: 196).background(T.card)
-                    }
-            }.frame(height: 23).fixedSize(horizontal: false, vertical: true)
+            NoteEditorHeader(model: model, header: model.editorHeader, day: day, control: control, more: $more)
             ZStack(alignment: .topLeading) {
-                ChecklistField(model: model, day: day, control: control, raw: raw)
-                if raw.isEmpty {
-                    Text(!model.notesAvailable ? "本机记录暂时无法读取" :
-                         model.openedReminder == day && !model.openedAnniversary ? "这天的记录已清空" : "写点什么…  ⏎ 开始编辑，自动保存")
-                        .font(.system(size: 13)).foregroundStyle(T.mute)
-                        .padding(.horizontal, 11).padding(.vertical, 8).allowsHitTesting(false)
-                }
+                ChecklistField(model: model, day: day, control: control, revision: model.notesRevision)
+                NotePlaceholder(model: model, header: model.editorHeader, day: day)
             }
             .frame(height: 126)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(T.work))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .onReceive(model.$focusTick.dropFirst()) { _ in control.textView?.focusEnd() }
+        .onReceive(model.$focusTick.dropFirst()) { _ in
+            let target = model.selected
+            if control.textView?.currentLoadedDay == target {
+                control.pendingFocusDay = nil
+                control.textView?.focusEnd()
+            } else {
+                control.pendingFocusDay = target
+            }
+        }
         .onReceive(model.toggleChecklist) { _ in control.textView?.toggleList() }
+        .onReceive(model.undoChecklist) { redo in control.textView?.performUndo(redo: redo) }
+    }
+}
+
+private struct NoteEditorHeader: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var header: EditorHeaderState
+    let day: YMD
+    let control: EditorControl
+    @Binding var more: Bool
+
+    var body: some View {
+        let _ = header.tick
+        let raw = model.notes[day.key]?.t ?? ""
+        let list = header.summary(for: day, raw: raw)
+        let crossMonth = day.y != model.viewY || day.m != model.viewM
+        let fullTitle = !crossMonth ? "记录" :
+            (day.y == model.viewY ? "记录 · \(day.m)月\(day.d)日" : "记录 · \(day.y)年\(day.m)月\(day.d)日")
+        let compactTitle = !crossMonth ? "记录" :
+            (day.y == model.viewY ? "记录·\(day.m)/\(day.d)" : String(format: "记录·%02d/%d/%d", day.y % 100, day.m, day.d))
+        HStack(spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Text(fullTitle)
+                        .font(.system(size: 11.5, weight: crossMonth ? .medium : .regular))
+                        .foregroundStyle(crossMonth ? T.red : T.ink2)
+                        .fixedSize()
+                    if list.total > 0 {
+                        Text(list.total == list.completed ? "已全部完成" : "\(list.completed) / \(list.total)")
+                            .font(.system(size: 11.5, weight: .medium)).monospacedDigit().foregroundStyle(T.green)
+                            .fixedSize()
+                            .accessibilityLabel("共 \(list.total) 项，已完成 \(list.completed) 项")
+                    }
+                }
+                HStack(spacing: 4) {
+                    Text(compactTitle)
+                        .font(.system(size: 11, weight: crossMonth ? .medium : .regular)).monospacedDigit()
+                        .foregroundStyle(crossMonth ? T.red : T.ink2)
+                        .fixedSize()
+                    if list.total > 0 {
+                        Text(list.total == list.completed ? "✓" : "\(list.completed)/\(list.total)")
+                            .font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(T.green)
+                            .fixedSize()
+                            .accessibilityLabel("共 \(list.total) 项，已完成 \(list.completed) 项")
+                    }
+                }
+            }
+            Spacer(minLength: 2)
+            Button { control.textView?.toggleList() } label: {
+                Label("待办", systemImage: "checklist")
+                    .font(.system(size: 12)).foregroundStyle(T.red).fixedSize()
+                    .padding(.horizontal, 7).frame(height: 23).background(RoundedRectangle(cornerRadius: 6).fill(T.redSoft))
+            }.buttonStyle(.plain).disabled(!model.notesAvailable)
+                .help("添加待办，或将选中行在文字与待办之间切换（⇧⌘L）")
+            if day >= model.today && list.hasReminder {
+                ReminderButton(model: model, reminders: model.reminders, day: day)
+            }
+            IconButton(system: "ellipsis") { more.toggle() }
+                .frame(width: 24, height: 22)
+                .accessibilityLabel("标记与纪念日").help("标记与纪念日")
+                .popover(isPresented: $more, arrowEdge: .top) {
+                    VStack(spacing: 12) {
+                        MarkPicker(model: model, day: day).disabled(!model.notesAvailable)
+                        Divider()
+                        Button {
+                            more = false
+                            model.editAnniversary()
+                        } label: {
+                            Label("为这天添加纪念日", systemImage: "bookmark")
+                                .font(.system(size: 12)).foregroundStyle(T.ink2)
+                        }.buttonStyle(.plain).disabled(!model.anniversaries.available)
+                    }.padding(14).frame(width: 196).background(T.card)
+                }
+        }.frame(height: 23).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct NotePlaceholder: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var header: EditorHeaderState
+    let day: YMD
+
+    var body: some View {
+        let _ = header.tick
+        let raw = model.notes[day.key]?.t ?? ""
+        if raw.isEmpty {
+            Text(!model.notesAvailable ? "本机记录暂时无法读取" :
+                 model.openedReminder == day && !model.openedAnniversary ? "这天的记录已清空" : "写点什么…  ⏎ 开始编辑，自动保存")
+                .font(.system(size: 13)).foregroundStyle(T.mute)
+                .padding(.horizontal, 11).padding(.vertical, 8).allowsHitTesting(false)
+        }
     }
 }
 
 private final class EditorControl {
     weak var textView: ChecklistTextView?
+    var pendingFocusDay: YMD?
 }
 
 private struct ChecklistField: NSViewRepresentable {
     let model: AppModel
     let day: YMD
     let control: EditorControl
-    let raw: String
+    let revision: Int
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -82,8 +142,9 @@ private struct ChecklistField: NSViewRepresentable {
         scroll.autohidesScrollers = true
         let view = ChecklistTextView(frame: .zero)
         view.configure()
-        view.onEdit = { [weak model, weak scroll, day] text in
-            model?.setNote(day, text: text)
+        view.requiresExplicitFocus = true
+        view.onDayEdit = { [weak model, weak scroll] editedDay, text, summary in
+            model?.setNote(editedDay, text: text, summary: summary, fromEditor: true)
             // The detail card has its own scroll view. Moving only the inner caret
             // can leave the new line below the card on compact panels.
             if let scroll, scroll.visibleRect.height + 1 < scroll.bounds.height {
@@ -99,7 +160,12 @@ private struct ChecklistField: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let view = scroll.documentView as? ChecklistTextView else { return }
         view.isEditable = model.notesAvailable
-        view.load(raw, palette: model.paletteID)
+        let liveRaw = model.notes[day.key]?.t ?? ""
+        view.load(liveRaw, day: day, palette: model.paletteID)
+        if control.pendingFocusDay == day {
+            control.pendingFocusDay = nil
+            view.focusEnd()
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
@@ -111,6 +177,11 @@ private struct ChecklistField: NSViewRepresentable {
 /// markers, so copy, paste, selection and undo use ordinary plain-text ranges.
 final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDelegate {
     var onEdit: ((String) -> Void)?
+    var onDayEdit: ((YMD, String, Checklist.Summary) -> Void)?
+    var requiresExplicitFocus = false
+    private var allowFocus = false
+    private var loadedDay: YMD?
+    var currentLoadedDay: YMD? { loadedDay }
     private var snapshot = Checklist("")
     private var palette = ""
     private var buttons: [NSButton] = []
@@ -121,6 +192,43 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
     private let bodyFont = NSFont.systemFont(ofSize: 13)
     private let markerFont = NSFont.monospacedSystemFont(ofSize: 6, weight: .regular)
     private var indent: CGFloat { (Checklist.open as NSString).size(withAttributes: [.font: markerFont]).width }
+
+    override var acceptsFirstResponder: Bool {
+        isEditable && (!requiresExplicitFocus || allowFocus || window?.firstResponder === self)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { allowFocus = false }
+        return ok
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if isEditable {
+            allowFocus = true
+            if window?.firstResponder !== self { window?.makeFirstResponder(self) }
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if isEditable {
+            allowFocus = true
+            if window?.firstResponder !== self { window?.makeFirstResponder(self) }
+        }
+        super.rightMouseDown(with: event)
+    }
+
+    override func setAccessibilityFocused(_ focused: Bool) {
+        if focused && isEditable { allowFocus = true }
+        super.setAccessibilityFocused(focused)
+    }
+
+    private func requestFocus() {
+        guard isEditable else { return }
+        allowFocus = true
+        window?.makeFirstResponder(self)
+    }
 
     func configure() {
         isRichText = false
@@ -142,16 +250,26 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
         setAccessibilityHelp("选中一行或多行，按 Shift Command L 切换待办。")
     }
 
-    func load(_ raw: String, palette name: String) {
+    func load(_ raw: String, day: YMD? = nil, palette name: String) {
+        let dayChanged = day != nil && loadedDay != nil && loadedDay != day
+        if dayChanged {
+            if hasMarkedText() { unmarkText() }
+            if window?.firstResponder === self {
+                allowFocus = false
+                window?.makeFirstResponder(nil)
+            }
+        }
         guard !hasMarkedText() else { return }
+        if let day { loadedDay = day }
         let changed = !snapshot.text.isEqual(to: raw)
-        guard changed || palette != name else { return }
+        guard dayChanged || changed || palette != name else { return }
         palette = name
-        if changed {
+        if dayChanged || changed {
             history.removeAllActions()
             string = raw
             snapshot = Checklist(raw)
             setSelectedRange(NSRange(location: 0, length: 0))
+            if dayChanged { scroll(.zero) }
         }
         insertionPointColor = NSColor(T.red)
         editedRange = nil
@@ -161,8 +279,14 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
     func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
                      range: NSRange, changeInLength delta: Int) {
         guard editedMask.contains(.editedCharacters) else { return }
-        // An IME or a multi-range replacement can report several edits before didChangeText.
-        editedRange = editedRange == nil ? range : NSRange(location: 0, length: textStorage.length)
+        if let prev = editedRange {
+            let shiftedEnd = max(prev.location, NSMaxRange(prev) + (range.location < NSMaxRange(prev) ? delta : 0))
+            let lo = min(prev.location, range.location)
+            let hi = min(textStorage.length, max(shiftedEnd, NSMaxRange(range)))
+            editedRange = NSRange(location: lo, length: max(0, hi - lo))
+        } else {
+            editedRange = range
+        }
     }
 
     override func didChangeText() {
@@ -181,6 +305,9 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
         snapshot = Checklist(string)
         if hadTasks || !snapshot.tasks.isEmpty { applyStyle(in: editedRange) }
         editedRange = nil
+        if let d = loadedDay, let onDayEdit {
+            onDayEdit(d, string, snapshot.summary)
+        }
         onEdit?(string)
     }
 
@@ -194,7 +321,12 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
         let attrs: [NSAttributedString.Key: Any] = [.font: bodyFont, .foregroundColor: NSColor(T.ink), .paragraphStyle: plain]
         // Reformat only changed lines. Replacing every attribute would invalidate
         // layout all the way back to the top for each keystroke at the bottom.
-        let changed = edits.map { snapshot.text.lineRange(for: $0) } ?? NSRange(location: 0, length: storage.length)
+        let safeEdits: NSRange? = edits.flatMap { r in
+            let lo = min(max(0, r.location), snapshot.text.length)
+            let hi = min(snapshot.text.length, max(lo, NSMaxRange(r)))
+            return NSRange(location: lo, length: hi - lo)
+        }
+        let changed = safeEdits.map { snapshot.text.lineRange(for: $0) } ?? NSRange(location: 0, length: storage.length)
         let muted = NSColor(T.mute)
         storage.beginEditing()
         storage.setAttributes(attrs, range: changed)
@@ -227,16 +359,25 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
         }
     }
 
-    @objc private func scrolled() { needsLayout = true }
+    @objc private func scrolled() {
+        needsLayout = true
+        positionButtons()
+    }
 
     private func positionButtons() {
         guard !drawingButtons, !hasMarkedText(), let layoutManager, let textContainer,
               textContainer.size.width > 0, textStorage?.length == snapshot.text.length else { return }
         drawingButtons = true
         defer { drawingButtons = false }
-        // Keep only the controls in and just outside the viewport. The rest of
-        // the document is ordinary text, even for thousands of pasted items.
-        let visible = visibleRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y).insetBy(dx: 0, dy: -22)
+        // Keep only the controls in and just outside the inner editor viewport.
+        // Using the inner clip view prevents an outer DetailCard scroll view from hiding lower checkboxes.
+        let viewport: NSRect
+        if let clip = enclosingScrollView?.contentView {
+            viewport = convert(clip.bounds, from: clip)
+        } else {
+            viewport = visibleRect
+        }
+        let visible = viewport.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y).insetBy(dx: 0, dy: -22)
         let glyphs = layoutManager.glyphRange(forBoundingRect: visible, in: textContainer)
         let chars = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         var count = 0
@@ -276,26 +417,30 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
 
     func focusEnd() {
         guard isEditable else { return }
-        window?.makeFirstResponder(self)
+        requestFocus()
         setSelectedRange(NSRange(location: (string as NSString).length, length: 0))
         scrollRangeToVisible(selectedRange())
     }
 
-    private func replace(_ range: NSRange, with value: String, select: NSRange) {
+    private func replace(_ range: NSRange, with value: String, select: NSRange?) {
         guard isEditable, !hasMarkedText() else { return }
         breakUndoCoalescing()
-        insertText(value, replacementRange: range)
+        if shouldChangeText(in: range, replacementString: value) {
+            textStorage?.replaceCharacters(in: range, with: value)
+            didChangeText()
+        }
         breakUndoCoalescing()
-        setSelectedRange(select)
+        if let select { setSelectedRange(select) }
     }
 
     @objc private func check(_ sender: NSButton) {
-        guard snapshot.tasks.indices.contains(sender.tag), !hasMarkedText() else { return }
+        guard isEditable, snapshot.tasks.indices.contains(sender.tag), !hasMarkedText() else { return }
         let line = snapshot.tasks[sender.tag]
+        let wasEditing = window?.firstResponder === self
         let selection = selectedRange()
         let origin = visibleRect.origin
-        window?.makeFirstResponder(self)
-        replace(line.mark, with: line.done == true ? Checklist.open : Checklist.checked, select: selection)
+        replace(line.mark, with: line.done == true ? Checklist.open : Checklist.checked,
+                select: wasEditing ? selection : nil)
         scroll(origin)
     }
 
@@ -309,7 +454,7 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
             focusEnd()
             replace(selectedRange(), with: extra, select: NSRange(location: text.length + extra.utf16.count, length: 0))
         } else {
-            window?.makeFirstResponder(self)
+            requestFocus()
             let edit = snapshot.conversion(selection)
             replace(edit.range, with: edit.replacement, select: edit.selection)
         }

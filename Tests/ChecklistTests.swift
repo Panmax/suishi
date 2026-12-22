@@ -32,6 +32,64 @@ import SwiftUI
         let field = editor(host)
         check(model.note(model.selected)?.t == text + "\n- [ ] ", "未在编辑时快捷键在末尾追加一项")
         check((field?.visibleRect.height ?? 0) >= 125, "紧凑面板新增待办后，光标和整块记录区可见")
+
+        // Decision 3A: PANEL_MIN.height == 620 & select + Return scrolls to editor reliably
+        model.resizePanel(to: CGSize(width: 300, height: 500))
+        check(model.panelW == 330 && model.panelH == 620, "最小尺寸限制为 330x620，保证记录区入口不消失")
+        host.frame = NSRect(origin: .zero, size: CGSize(width: 330, height: 620))
+        panel.setFrame(NSRect(origin: bounds.origin, size: CGSize(width: 330, height: 620)), display: true)
+        let nextDay = YMD(2026, 11, 29)
+        model.setNote(nextDay, text: (1...6).map { "- [ ] 明天第\($0)项" }.joined(separator: "\n"))
+        model.select(nextDay)
+        host.layoutSubtreeIfNeeded()
+        // Before scrolling DetailCard down, all 6 items inside the 126pt inner note box must already have checkbox buttons
+        let preScrollButtons = editor(host)?.subviews.compactMap { $0 as? NSButton }.count ?? 0
+        check(preScrollButtons == 6, "外层详情卡未滚到底部时，记录框内全部可见行仍完整挂载勾选圆圈（实际 \(preScrollButtons)）")
+        model.focusTick += 1
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let reusedField = editor(host)
+        check(reusedField === field, "切换选中日期复用同一编辑器视图，不销毁重建")
+        check((reusedField?.visibleRect.height ?? 0) >= 125 && panel.firstResponder === reusedField,
+              "最小高度面板切日后按回车稳定滚出完整记录框并聚焦")
+
+        // H2.2: Clicking checkbox when NOT editing keeps non-editing focus (Esc stays free) while Cmd+Z undoes
+        panel.makeFirstResponder(nil)
+        check(!(panel.firstResponder is NSTextView), "测试前处于非编辑态")
+        let btn = reusedField?.subviews.compactMap { $0 as? NSButton }.sorted { $0.tag < $1.tag }.first
+        btn?.performClick(nil)
+        check(model.note(nextDay)?.t.hasPrefix("- [x] 明天第1项") == true && !(panel.firstResponder is NSTextView),
+              "非编辑态勾选待办不抢文本焦点，Esc 与方向键继续生效")
+        model.undoChecklist.send(false)
+        check(model.note(nextDay)?.t.hasPrefix("- [ ] 明天第1项") == true, "非编辑态按 Cmd+Z 可撤销刚才的勾选")
+        model.undoChecklist.send(true)
+        check(model.note(nextDay)?.t.hasPrefix("- [x] 明天第1项") == true, "非编辑态按 Shift+Cmd+Z 可重做勾选")
+
+        // H2.1: Focus clicked at ~120ms is never stolen at 200ms+
+        model.select(YMD(2026, 11, 28))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+        reusedField?.focusEnd()
+        let focusedAt120 = (panel.firstResponder === reusedField)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        check(focusedAt120 && panel.firstResponder === reusedField, "打开或切日后 120ms 内聚焦编辑框，200ms 后焦点不被夺走")
+
+        // H3.1: Typing ordinary characters inside an existing note does not invalidate AppModel (MonthGrid)
+        var modelPublishes = 0
+        let sub = model.objectWillChange.sink { modelPublishes += 1 }
+        let repl = NSRange(location: NSNotFound, length: 0)
+        reusedField?.insertText("甲", replacementRange: repl)
+        modelPublishes = 0
+        reusedField?.insertText("乙", replacementRange: repl)
+        reusedField?.insertText("丙", replacementRange: repl)
+        check(modelPublishes == 0 && model.note(YMD(2026, 11, 28))?.t.hasSuffix("甲乙丙") == true,
+              "连续输入普通字符不触发整月日历网格重排")
+        sub.cancel()
+
+        // H3.4: Switching day during IME markedText commits cleanly to old day without polluting new day
+        reusedField?.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0), replacementRange: repl)
+        model.select(nextDay)
+        host.layoutSubtreeIfNeeded()
+        check(reusedField?.hasMarkedText() == false && reusedField?.string.hasPrefix("- [x] 明天第1项") == true,
+              "组词中切换日期先结束旧日组词，新日期准确加载自身内容")
     }
 
     static func run(check: (Bool, String) -> Void) {

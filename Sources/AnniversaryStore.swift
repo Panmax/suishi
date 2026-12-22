@@ -64,6 +64,7 @@ final class AnniversaryStore {
     private var seen: Date?
     private var generation = 0
     private var synced = -1
+    private var queueSynced = -1   // accessed only on `queue`
     var onChange: ((_ requestPermission: Bool) -> Void)?
     var onStatus: (() -> Void)?
     private(set) var localIssue: String?
@@ -210,8 +211,26 @@ final class AnniversaryStore {
 
     // Driven by the existing iCloud timer, independently of notes.json health.
     var cloudEnabled = false {
-        didSet { seen = nil; synced = -1; cloudIssue = nil }
+        didSet {
+            seen = nil; synced = -1; cloudIssue = nil
+            queue.async { [weak self] in self?.queueSynced = -1 }
+        }
     }
+    var hasPendingCloudSync: Bool { cloudEnabled && available && (syncing || generation != synced) }
+
+    func enqueueFlush(into group: DispatchGroup) {
+        guard hasPendingCloudSync else { return }
+        let url = cloud, snapshot = book, gen = generation
+        group.enter()
+        queue.async { [weak self] in
+            defer { group.leave() }
+            guard (self?.queueSynced ?? -1) < gen else { return }
+            if (try? Self.exchange(snapshot, url)) != nil {
+                self?.queueSynced = max(self?.queueSynced ?? -1, gen)
+            }
+        }
+    }
+
     func sync(force: Bool = false) {
         guard cloudEnabled, available, !syncing else { return }
         syncing = true
@@ -220,7 +239,9 @@ final class AnniversaryStore {
         queue.async { [weak self] in
             let result = Result { () -> (AnniversaryBook, Date?)? in
                 if !dirty, let stamp, AppModel.cloudModified(url) == stamp { return nil }
-                return try Self.exchange(snapshot, url)
+                let r = try Self.exchange(snapshot, url)
+                self?.queueSynced = max(self?.queueSynced ?? -1, gen)
+                return r
             }
             DispatchQueue.main.async {
                 guard let self else { return }

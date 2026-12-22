@@ -268,8 +268,20 @@ struct AnniversaryList: View {
         let groups = Dictionary(grouping: store.entries, by: \.event)
         let firstPast = rows.first { $0.1 == nil }?.0.id
         if let error = store.localIssue {
-            Text(error).foregroundStyle(T.red)
-            Button("重新读取") { store.reload() }
+            VStack(alignment: .leading, spacing: 10) {
+                Text(error).font(.system(size: 13, weight: .semibold)).foregroundStyle(T.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("为保护已有数据，岁时已暂停纪念日写入与覆盖，原文件仍完整保留在本机。可检查文件后重新读取。")
+                    .font(.system(size: 11.5)).foregroundStyle(T.ink2).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button("重新读取") { store.reload() }.buttonStyle(SealButton())
+                    TextButton(title: "打开数据文件夹", color: T.ink2, size: 12) {
+                        NSWorkspace.shared.open(store.local.deletingLastPathComponent())
+                    }
+                }.padding(.top, 2)
+            }.padding(14).paperCard()
+            Spacer(minLength: 0)
         } else {
             if let error = store.cloudIssue {
                 TextButton(title: error + " · 重试", color: T.red) { store.sync(force: true) }

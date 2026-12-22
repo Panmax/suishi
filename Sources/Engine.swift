@@ -7,6 +7,21 @@ struct YMD: Hashable, Codable, Comparable {
     init(_ y: Int, _ m: Int, _ d: Int) { self.y = y; self.m = m; self.d = d }
     /// Parses "2027-02-05" (also "2027-2-5"); nil unless it is a real date inside the supported 1901–2099 range.
     init?(key: String) {
+        let utf8 = key.utf8
+        if utf8.count == 10 {
+            var it = utf8.makeIterator()
+            @inline(__always) func d() -> Int? {
+                guard let b = it.next(), b >= 48, b <= 57 else { return nil }
+                return Int(b - 48)
+            }
+            if let y0 = d(), let y1 = d(), let y2 = d(), let y3 = d(), it.next() == 45,
+               let m0 = d(), let m1 = d(), it.next() == 45,
+               let d0 = d(), let d1 = d() {
+                self.init(y0 * 1000 + y1 * 100 + y2 * 10 + y3, m0 * 10 + m1, d0 * 10 + d1)
+                guard isValid else { return nil }
+                return
+            }
+        }
         let parts = key.split(separator: "-", omittingEmptySubsequences: false)
         let p = parts.compactMap { Int($0) }
         guard parts.count == 3, p.count == 3 else { return nil }
@@ -15,8 +30,14 @@ struct YMD: Hashable, Codable, Comparable {
     }
     static let range = 1901...2099
     var isValid: Bool { Self.range.contains(y) && (1...12).contains(m) && d >= 1 && d <= Self.daysIn(y, m) }
+    static func isLeapYear(_ y: Int) -> Bool { (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 }
     static func daysIn(_ y: Int, _ m: Int) -> Int {
-        Calendar(identifier: .gregorian).range(of: .day, in: .month, for: YMD(y, m, 1).date)?.count ?? 31
+        switch m {
+        case 1, 3, 5, 7, 8, 10, 12: return 31
+        case 4, 6, 9, 11: return 30
+        case 2: return isLeapYear(y) ? 29 : 28
+        default: return 0
+        }
     }
     static var today: YMD {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
@@ -24,6 +45,11 @@ struct YMD: Hashable, Codable, Comparable {
     }
     var date: Date { Calendar(identifier: .gregorian).date(from: DateComponents(year: y, month: m, day: d))! }
     func adding(days n: Int) -> YMD {
+        if n == 0 { return self }
+        if let ord = CivilMonths.solar.ordinal(self) {
+            let target = ord + n
+            if target >= 0 && target <= CivilMonths.end { return CivilMonths.solar.date(target) }
+        }
         let dt = Calendar(identifier: .gregorian).date(byAdding: .day, value: n, to: date)!
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: dt)
         return YMD(c.year!, c.month!, c.day!)
@@ -65,6 +91,7 @@ final class LunarEngine {
     private var monthCache: [String: MonthData] = [:]
     private var lastDay: (day: YMD, today: YMD, data: DayData)?
     private var yearCache: [Int: YearEvents] = [:]
+    private var noteMetaCache: (today: YMD, items: [YMD: NoteMeta]) = (YMD(0, 0, 0), [:])
 
     init() {
         ctx = JSContext()!
@@ -86,6 +113,7 @@ final class LunarEngine {
         monthCache.removeAll()
         yearCache.removeAll()
         lastDay = nil
+        noteMetaCache = (YMD(0, 0, 0), [:])
     }
 
     func setOptions(intl: Bool, xiaonian: String) {
@@ -123,7 +151,14 @@ final class LunarEngine {
     }
     func range(_ a: YMD, _ b: YMD) -> RangeData? { call("range", [a.y, a.m, a.d, b.y, b.m, b.d]) }
     func label(_ d: YMD) -> LabelData? { call("label", [d.y, d.m, d.d]) }
-    func noteMeta(_ d: YMD) -> NoteMeta? { call("noteMeta", [d.y, d.m, d.d]) }
+    func noteMeta(_ d: YMD) -> NoteMeta? {
+        let today = YMD.today
+        if noteMetaCache.today != today { noteMetaCache = (today, [:]) }
+        if let c = noteMetaCache.items[d] { return c }
+        let r: NoteMeta? = call("noteMeta", [d.y, d.m, d.d])
+        if let r { noteMetaCache.items[d] = r }
+        return r
+    }
     func ganzhiYear(_ y: Int) -> String {
         api.context.evaluateScript("(function(){var l=Solar.fromYmd(\(y),7,1).getLunar();return l.getYearInGanZhi()+l.getYearShengXiao()+'年'})()")?.toString() ?? ""
     }

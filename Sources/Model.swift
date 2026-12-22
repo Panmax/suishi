@@ -34,6 +34,38 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
     }
 }
 
+final class EditorHeaderState: ObservableObject {
+    @Published private(set) var tick = 0
+    private var cached: (day: YMD, text: String, summary: Checklist.Summary)?
+    private var lastEmpty: Bool?
+    private var lastPending: Bool?
+
+    func summary(for day: YMD, raw: String) -> Checklist.Summary {
+        if let c = cached, c.day == day, c.text == raw { return c.summary }
+        let s = Checklist(raw).summary
+        cached = (day, raw, s)
+        return s
+    }
+
+    func recordEdit(day: YMD, raw: String, summary: Checklist.Summary, pending: Bool) {
+        let prevSummary = cached?.day == day ? cached?.summary : nil
+        cached = (day, raw, summary)
+        let empty = raw.isEmpty
+        let changed = prevSummary != summary || lastEmpty != empty || lastPending != pending
+        lastEmpty = empty
+        lastPending = pending
+        if changed { tick &+= 1 }
+    }
+
+    func reset(day: YMD, raw: String, pending: Bool) {
+        let s = (cached?.day == day && cached?.text == raw) ? cached!.summary : Checklist(raw).summary
+        cached = (day, raw, s)
+        lastEmpty = raw.isEmpty
+        lastPending = pending
+        tick &+= 1
+    }
+}
+
 final class AppModel: ObservableObject {
     let engine = LunarEngine()
     let reminders: Reminders
@@ -86,7 +118,37 @@ final class AppModel: ObservableObject {
         didSet { if overlay != .settings && reminderSettings { reminderSettings = false } }
     }
     @Published var today: YMD = .today
-    @Published private(set) var notes: [String: Note] = [:]
+    private(set) var notes: [String: Note] = [:]
+    @Published private(set) var notesRevision = 0
+    let editorHeader = EditorHeaderState()
+    var isUserEditingNote: () -> Bool = { false }
+
+    struct IndexedNote: Identifiable {
+        let key: String
+        let day: YMD
+        let note: Note
+        var id: String { key }
+    }
+    private var cachedNoteList: (rev: Int, items: [IndexedNote]) = (-1, [])
+    private var cachedNotePreviews: (rev: Int, items: [String: String]) = (-1, [:])
+    var sortedVisibleNotes: [IndexedNote] {
+        if cachedNoteList.rev == notesRevision { return cachedNoteList.items }
+        let list: [IndexedNote] = notes.compactMap { k, v in
+            guard !v.isEmpty, let d = YMD(key: k) else { return nil }
+            return IndexedNote(key: k, day: d, note: v)
+        }.sorted { $0.key < $1.key }
+        cachedNoteList = (notesRevision, list)
+        return list
+    }
+    func notePreview(for item: IndexedNote) -> String {
+        if item.note.t.isEmpty { return "" }
+        if cachedNotePreviews.rev != notesRevision { cachedNotePreviews = (notesRevision, [:]) }
+        if let p = cachedNotePreviews.items[item.key] { return p }
+        let p = Checklist(item.note.t).display(forReminder: false)
+        cachedNotePreviews.items[item.key] = p
+        return p
+    }
+    var visibleNoteCount: Int { notes.values.reduce(0) { $0 + ($1.isEmpty ? 0 : 1) } }
     enum LocalIssue: String {
         case unreadable = "无法读取本机记录，已暂停编辑"
         case corrupt = "无法解析记录，原文件已保留"
@@ -100,8 +162,10 @@ final class AppModel: ObservableObject {
     private var savedData: Data?     // last known good bytes, nil for a new store
     @Published var focusTick = 0
     let toggleChecklist = PassthroughSubject<Void, Never>()
+    let undoChecklist = PassthroughSubject<Bool, Never>()
     let revealEditor = PassthroughSubject<Void, Never>()
     @Published var holidayStatus = ""
+    @Published var holidayIssue: String?
     @Published var holidaySyncing = false
     lazy var holidaySync = HolidaySync(model: self)
 
@@ -146,6 +210,7 @@ final class AppModel: ObservableObject {
     var panelSettled: Bool { Date().timeIntervalSince(shownAt) > 0.3 }
     private var loginItem: LoginItemService?
     @Published private(set) var loginStatus: SMAppService.Status?
+    @Published private(set) var loginFailed = false
     var launchAtLogin: Bool { loginStatus == .enabled }
     var canToggleLogin: Bool { loginStatus != nil && loginStatus != .requiresApproval }
 
@@ -276,7 +341,10 @@ final class AppModel: ObservableObject {
         if reminders.hint != nil && d != selected { reminders.dismissHint() }
         if shift { rangeEnd = (d == selected) ? nil : d }
         else {
-            if selected != d { selected = d }
+            if selected != d {
+                selected = d
+                syncEditorHeader()
+            }
             if rangeEnd != nil { rangeEnd = nil }
         }
         if viewY != d.y { viewY = d.y }
@@ -303,7 +371,18 @@ final class AppModel: ObservableObject {
 
     func refreshDay() {
         let t = YMD.today
-        if t != today { today = t; onMenuChange?(); reminders.refresh() }
+        guard t != today else { return }
+        let followToday = isAtToday && overlay == .none && !needsSave &&
+            anniversaryDraft?.protectOnReopen != true && !isUserEditingNote()
+        today = t
+        if followToday { select(t) }
+        onMenuChange?()
+        reminders.refresh()
+    }
+
+    private func syncEditorHeader() {
+        let key = selected.key
+        editorHeader.reset(day: selected, raw: notes[key]?.t ?? "", pending: editedText.contains(key))
     }
 
     // MARK: notes
@@ -311,7 +390,8 @@ final class AppModel: ObservableObject {
     var visibleNotes: [String: Note] { notes.filter { !$0.value.isEmpty } }
     func note(_ d: YMD) -> Note? { note(forKey: d.key) }
     func note(forKey key: String) -> Note? { notes[key].flatMap { $0.isEmpty ? nil : $0 } }
-    func setNote(_ d: YMD, text: String? = nil, color: Int? = nil) {
+    func setNote(_ d: YMD, text: String? = nil, color: Int? = nil,
+                 summary: Checklist.Summary? = nil, fromEditor: Bool = false) {
         guard ensureLoaded() else { return }
         let key = d.key, previous = notes[key] ?? Note(t: "", c: 0)
         var n = previous
@@ -322,6 +402,16 @@ final class AppModel: ObservableObject {
         n.u = Date().timeIntervalSince1970
         needsSave = true
         notes[key] = n
+        if fromEditor && d == selected {
+            let s = summary ?? Checklist(n.t).summary
+            editorHeader.recordEdit(day: d, raw: n.t, summary: s, pending: editedText.contains(key))
+            if previous.isEmpty != n.isEmpty || previous.c != n.c || overlay != .none {
+                notesRevision &+= 1
+            }
+        } else {
+            notesRevision &+= 1
+            if d == selected { syncEditorHeader() }
+        }
         scheduleSave()
     }
     /// A missing file is a new library only on the initial read. Never turn a failed read into an empty save.
@@ -333,6 +423,7 @@ final class AppModel: ObservableObject {
     private func loadNotes() {
         do {
             guard let data = try readLocal() else {
+                syncEditorHeader()
                 if localIssue == nil { reminders.committed([:]) }
                 return
             }
@@ -341,6 +432,8 @@ final class AppModel: ObservableObject {
             savedData = data
             notes = Self.sanitize(file.notes)
             localIssue = nil
+            notesRevision &+= 1
+            syncEditorHeader()
             reminders.committed(notes)
         } catch is DecodingError {
             localIssue = .corrupt
@@ -435,9 +528,14 @@ final class AppModel: ObservableObject {
         saveWork = nil
         needsSave = false
         if localIssue != nil { localIssue = nil }
+        let hadEdits = !editedText.isEmpty
         reminders.committed(candidate, edits: edits)
         editedText.removeAll()
         mergedChanges = false
+        if hadEdits {
+            notesRevision &+= 1
+            syncEditorHeader()
+        }
     }
 
     private func savePending(push: Bool = true) -> Bool {
@@ -470,22 +568,74 @@ final class AppModel: ObservableObject {
         try data.write(to: url, options: .atomic)
     }
 
-    enum ImportError: Int { case invalid = -1, write = -2, newer = -3 }
+    enum ImportError: Int, Error { case invalid = -1, write = -2, newer = -3 }
+    enum ImportMode { case keepNewer, overwrite }
+    struct ImportInspection { let total: Int; let conflicts: Int }
 
-    func importData(_ data: Data) -> Int {
-        guard let f = try? JSONDecoder().decode(NotesFile.self, from: data) else { return ImportError.invalid.rawValue }
-        guard (f.v ?? 0) <= NotesFile.version else { return ImportError.newer.rawValue }
-        guard ensureLoaded() else { return ImportError.write.rawValue }
+    private func decodeImport(_ data: Data) -> Result<[String: Note], ImportError> {
+        guard let f = try? JSONDecoder().decode(NotesFile.self, from: data) else { return .failure(.invalid) }
+        if let app = f.app, app != "suishi" { return .failure(.invalid) }
+        guard (f.v ?? 0) <= NotesFile.version else { return .failure(.newer) }
+        guard ensureLoaded() else { return .failure(.write) }
+        return .success(Self.sanitize(f.notes).filter { !$0.value.isEmpty })
+    }
+
+    func inspectImport(_ data: Data) -> Result<ImportInspection, ImportError> {
+        switch decodeImport(data) {
+        case .failure(let e): return .failure(e)
+        case .success(let incoming):
+            var conflicts = 0
+            for (k, inc) in incoming {
+                if let cur = note(forKey: k), (cur.t != inc.t || cur.c != inc.c) { conflicts += 1 }
+            }
+            return .success(ImportInspection(total: incoming.count, conflicts: conflicts))
+        }
+    }
+
+    func importData(_ data: Data, mode: ImportMode = .overwrite) -> Int {
+        let incoming: [String: Note]
+        switch decodeImport(data) {
+        case .failure(let e): return e.rawValue
+        case .success(let parsed): incoming = parsed
+        }
+        guard !incoming.isEmpty else { return 0 }
         var candidate = notes
         var n = 0
         let now = Date().timeIntervalSince1970
-        for (k, v) in Self.sanitize(f.notes) where !v.isEmpty {
-            var v = v; v.u = max(v.u ?? 0, now); candidate[k] = v; n += 1
+        for (k, inc) in incoming {
+            switch mode {
+            case .overwrite:
+                if let cur = note(forKey: k), cur.t == inc.t && cur.c == inc.c { continue }
+                var v = inc
+                v.u = max(inc.u ?? 0, (candidate[k]?.u ?? 0) + 0.001, now)
+                candidate[k] = v
+                n += 1
+            case .keepNewer:
+                if let cur = note(forKey: k) {
+                    if cur.t == inc.t && cur.c == inc.c { continue }
+                    if cur.u == nil && inc.u == nil {
+                        let combined = Self.combineLegacy(cur, inc)
+                        if combined.t != cur.t || combined.c != cur.c { candidate[k] = combined; n += 1 }
+                    } else if (inc.u ?? 0) > (cur.u ?? 0) {
+                        var v = inc
+                        v.u = max(inc.u ?? 0, (cur.u ?? 0) + 0.001)
+                        candidate[k] = v
+                        n += 1
+                    }
+                } else {
+                    var v = inc
+                    v.u = max(inc.u ?? 0, (candidate[k]?.u ?? 0) + 0.001, now)
+                    candidate[k] = v
+                    n += 1
+                }
+            }
         }
         guard n > 0 else { return 0 }
         do { try persist(candidate) }
         catch { return ImportError.write.rawValue }
         notes = candidate
+        notesRevision &+= 1
+        syncEditorHeader()
         if icloud { localGen += 1; cloudSync() }
         return n
     }
@@ -550,6 +700,8 @@ final class AppModel: ObservableObject {
             needsSave = true
             notes = merged
             mergedChanges = true
+            notesRevision &+= 1
+            syncEditorHeader()
             guard savePending(push: merged != r.notes) else { return false }
         }
         if let e = r.error { syncStatus = e; return false }       // cloudSeen/syncedGen untouched → retried on the next tick
@@ -567,14 +719,23 @@ final class AppModel: ObservableObject {
         applyExchange(result, gen: gen)
     }
 
-    /// On quit: save locally at once; give the iCloud merge at most two seconds so quitting never hangs.
+    var hasActiveCloudSync: Bool {
+        cloudBusy || anniversaries.hasPendingCloudSync || (icloud && notesAvailable && localGen != syncedGen)
+    }
+
+    /// On quit: save locally at once; give the iCloud merge (notes + anniversaries) at most two seconds so quitting never hangs.
     @discardableResult
     func flushOnQuit() -> Bool {
         guard savePending() else { return false }
-        guard notesAvailable, icloud, localGen != syncedGen else { return true }
-        let local = notes, url = cloudFile, done = DispatchSemaphore(value: 0)
-        cloudQueue.async { _ = Self.exchange(local: local, url: url); done.signal() }
-        _ = done.wait(timeout: .now() + 2)
+        guard icloud else { return true }
+        let group = DispatchGroup()
+        if notesAvailable && localGen != syncedGen {
+            let local = notes, url = cloudFile
+            group.enter()
+            cloudQueue.async { _ = Self.exchange(local: local, url: url); group.leave() }
+        }
+        anniversaries.enqueueFlush(into: group)
+        _ = group.wait(timeout: .now() + 2)
         return true
     }
 
@@ -676,14 +837,22 @@ final class AppModel: ObservableObject {
     }
 
     func refreshLoginItem() {
-        guard let status = loginItem?.status, status != loginStatus else { return }
-        loginStatus = status
+        guard let status = loginItem?.status else { return }
+        if status != loginStatus {
+            loginStatus = status
+            if status == .enabled || status == .requiresApproval { loginFailed = false }
+        }
     }
 
     func toggleLaunchAtLogin(_ on: Bool) {
         guard canToggleLogin, let loginItem else { return }
-        do { if on { try loginItem.register() } else { try loginItem.unregister() } }
-        catch { NSLog("Suishi login item: \(error)") }
+        do {
+            if on { try loginItem.register() } else { try loginItem.unregister() }
+            loginFailed = false
+        } catch {
+            loginFailed = true
+            NSLog("Suishi login item: \(error)")
+        }
         refreshLoginItem()
     }
 }
@@ -705,6 +874,7 @@ final class HolidaySync {
     private var current: (coverage: Int, updated: String) = (0, "")
     private var currentData: Data?
     private var lastCheckKey = "holidayLastCheck"
+    private var manualCheck = false
 
     init(model: AppModel) { self.model = model }
     var cacheURL: URL { AppModel.dataDir.appendingPathComponent("holidays.json") }
@@ -755,18 +925,24 @@ final class HolidaySync {
     func check(force: Bool) {
         guard Self.enabled, !model.holidaySyncing else { return }
         if !force, let last = AppModel.defaults.object(forKey: lastCheckKey) as? Date, Date().timeIntervalSince(last) < 20 * 3600 { return }
+        manualCheck = force
+        if force { model.holidayIssue = nil }
         model.holidaySyncing = true
         fetch(0)
     }
 
     private func fetch(_ i: Int) {
-        guard i < Self.sources.count, let url = URL(string: Self.sources[i]) else { return finish() }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        guard i < Self.sources.count, let url = URL(string: Self.sources[i]) else {
+            if manualCheck { model.holidayIssue = "暂时无法连接节假日更新源，当前使用本机数据" }
+            return finish()
+        }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
         req.setValue("Suishi-Calendar", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
                 guard let data, (resp as? HTTPURLResponse)?.statusCode == 200, let m = Self.meta(data) else { return self.fetch(i + 1) }
+                self.model.holidayIssue = nil
                 AppModel.defaults.set(Date(), forKey: self.lastCheckKey)
                 if (m.coverage, m.updated) > self.current, self.apply(data, m) {
                     try? data.write(to: self.cacheURL, options: .atomic)      // cache only data the engine accepted

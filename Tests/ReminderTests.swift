@@ -85,8 +85,11 @@ import ServiceManagement
         item.reject = true
         model.refreshLoginItem()
         model.toggleLaunchAtLogin(true)
-        check(model.canToggleLogin && !model.launchAtLogin && item.writes == [true, false, true],
-              "注册失败时以系统实际状态为准，可重试")
+        check(model.canToggleLogin && !model.launchAtLogin && model.loginFailed && item.writes == [true, false, true],
+              "注册失败时以系统实际状态为准并显示错误提示，可重试")
+        item.reject = false
+        model.toggleLaunchAtLogin(true)
+        check(model.launchAtLogin && !model.loginFailed, "重试成功后清除登录项错误提示")
     }
 
     // Uses the isolated model defaults set by device(). Never register a real menu item or global monitor.
@@ -744,6 +747,79 @@ import ServiceManagement
             } else { check(false, "提前一周的通知应已安排") }
             try many.anniversaries.remove(saved); wait(many.reminders)
             check(c.history.isEmpty && c.queue.count == 60, "纪念日删除后清理通知中心并保留其他备忘")
+
+            // H1.1: flushOnQuit waits for pending AnniversaryStore iCloud sync
+            let quitCloud = root.appendingPathComponent("quit-cloud")
+            try FileManager.default.createDirectory(at: quitCloud, withIntermediateDirectories: true)
+            AppModel.cloudRootOverride = quitCloud
+            let qModel = device("quitAnn", TestCenter())
+            qModel.setICloud(true)
+            let qAnn = try qModel.anniversaries.save(Anniversary(start: tomorrow, name: "退出前新建纪念日"), replacing: nil, lead: -1)
+            check(qModel.flushOnQuit(), "退出刷写返回成功")
+            let flushedBook = try AnniversaryBook.decode(Data(contentsOf: qModel.anniversaries.cloud))
+            check(flushedBook.entries == [qAnn], "改完纪念日立即退出时等待云端同步落盘")
+            try qModel.anniversaries.remove(qAnn)
+            check(qModel.flushOnQuit(), "删除纪念日后退出刷写返回成功")
+            let flushedAfterDel = try AnniversaryBook.decode(Data(contentsOf: qModel.anniversaries.cloud))
+            check(flushedAfterDel.entries.isEmpty && flushedAfterDel.removed.contains(qAnn.id), "删完纪念日立即退出也同步到云端")
+
+            // H1.2 (Decision 1A): Import conflict inspection & keepNewer vs overwrite
+            let impModel = device("impConflict", TestCenter())
+            let dA = today, dB = tomorrow, dC = later, dD = today.adding(days: 3)
+            let baseLocal: [String: Note] = [
+                dA.key: Note(t: "本机较新内容", c: 1, u: 2_000_000_000),
+                dB.key: Note(t: "本机较旧内容", c: 2, u: 1_500_000_000),
+                dC.key: Note(t: "两边完全一致", c: 3, u: 1_600_000_000),
+            ]
+            try AppModel.encode(baseLocal)!.write(to: impModel.localURL, options: .atomic)
+            AppModel.dataDirOverride = root.appendingPathComponent("impConflict")
+            let impLoaded = AppModel()
+            let backupPayload = AppModel.encode([
+                dA.key: Note(t: "备份里的旧版", c: 4, u: 1_700_000_000),
+                dB.key: Note(t: "备份里的新版", c: 5, u: 1_900_000_000),
+                dC.key: Note(t: "两边完全一致", c: 3, u: 1_400_000_000),
+                dD.key: Note(t: "备份独有日期", c: 1, u: 1_700_000_000),
+            ])!
+            if case .success(let info) = impLoaded.inspectImport(backupPayload) {
+                check(info.total == 4 && info.conflicts == 2, "导入前准确识别同日内容不同的冲突天数（排除相同与新增日）")
+            } else { check(false, "导入预检不应失败") }
+            let keptCount = impLoaded.importData(backupPayload, mode: .keepNewer)
+            check(keptCount == 2 &&
+                  impLoaded.note(dA)?.t == "本机较新内容" && impLoaded.note(dA)?.c == 1 &&
+                  impLoaded.note(dB)?.t == "备份里的新版" && impLoaded.note(dB)?.c == 5 &&
+                  impLoaded.note(dC)?.t == "两边完全一致" &&
+                  impLoaded.note(dD)?.t == "备份独有日期",
+                  "按修改时间保留较新记录：保护本机新改内容，合入备份更新项与独有日期")
+            let beforeBytes = try Data(contentsOf: impLoaded.localURL)
+            let secondKeep = impLoaded.importData(backupPayload, mode: .keepNewer)
+            check(secondKeep == 0 && (try? Data(contentsOf: impLoaded.localURL)) == beforeBytes,
+                  "重复按较新模式导入无变更时不重写磁盘")
+            let overCount = impLoaded.importData(backupPayload, mode: .overwrite)
+            check(overCount == 1 && impLoaded.note(dA)?.t == "备份里的旧版" && (impLoaded.note(dA)?.u ?? 0) > 2_000_000_000,
+                  "显式选择用备份覆盖同日记录时，覆盖本机同日内容并推进时间戳")
+
+            // H1.4: Cross-midnight alignment (login-launch overnight, <30s rollover on Today, and active editing protection)
+            let stale = YMD(2025, 12, 31)
+            let nightLogin = device("nightLogin", TestCenter())
+            nightLogin.today = stale
+            nightLogin.select(stale)
+            nightLogin.preparePanel()
+            check(nightLogin.today == YMD.today && nightLogin.isAtToday, "开机自启未曾打开面板，跨夜后首次点开直接对齐今天")
+
+            let nightShort = device("nightShort", TestCenter())
+            nightShort.today = stale
+            nightShort.select(stale)
+            let hideAt = ContinuousClock.now
+            nightShort.panelDidHide(at: hideAt)
+            nightShort.preparePanel(at: hideAt.advanced(by: .seconds(8)))
+            check(nightShort.today == YMD.today && nightShort.isAtToday, "原本停在今天，跨午夜 30 秒内重开也跟进到新的一天")
+
+            let nightEditing = device("nightEditing", TestCenter())
+            nightEditing.today = stale
+            nightEditing.select(stale)
+            nightEditing.isUserEditingNote = { true }
+            nightEditing.refreshDay()
+            check(nightEditing.today == YMD.today && nightEditing.selected == stale, "零点正在输入备忘时只更新菜单栏今天，不强行切走当前编辑日")
         } catch { check(false, "跨机与队列检查异常 \(error)") }
         print(failures == 0 ? "ALL PASS" : "\(failures) FAIL")
         exit(failures == 0 ? 0 : 1)
