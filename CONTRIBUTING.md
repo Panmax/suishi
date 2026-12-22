@@ -12,9 +12,12 @@
 ./install.sh                  # 构建并安装到 ~/Applications，然后启动
 ARCHS="arm64 x86_64" ./build.sh   # universal 版本
 node --test Tests/*.test.mjs  # 农历 / 节气 / 假期测试
+./scripts/run-isolated.sh "build/岁时.app" --selftest-sync
 bash Tests/run-reminders.sh    # 隔离的本机提醒测试，不会发送通知
 ./snapshots.sh                # 离屏渲染截图到 docs/screenshots（不会动你的真实数据）
 ```
+
+请用上述脚本运行自测和截图。macOS 可能在查询登录项状态时把路径更新为当前副本。脚本会在临时目录中为测试副本设置独立的应用标识，避免影响正式安装版。单张截图可用 `./scripts/run-isolated.sh "build/岁时.app" --snapshot smoke.png`。
 
 ## 代码结构
 
@@ -27,7 +30,7 @@ bash Tests/run-reminders.sh    # 隔离的本机提醒测试，不会发送通�
 | `Sources/Updater.swift` | 自动更新（[Sparkle](https://sparkle-project.org) 2，由 `build.sh` 下载固定版本并校验） |
 | `Sources/Engine.swift` | 通过 JavaScriptCore 调用日历逻辑 |
 | `Sources/Snapshot.swift` | 离屏截图（自测 / 文档） |
-| `Sources/SyncSelfTest.swift` | iCloud 合并自测：`Suishi --selftest-sync` |
+| `Sources/SyncSelfTest.swift` | iCloud 合并自测（通过 run-isolated.sh 运行） |
 | `Resources/shim.js` | 岁时自己的日历规则：节日优先级、假期倒计时、工作日计算… |
 | `Resources/lunar.min.js` | [lunar-javascript](https://github.com/6tail/lunar-javascript)（MIT） |
 | `data/holidays.json` | 在线下发的法定节假日数据，由 Action 每日同步 |

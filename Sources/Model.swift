@@ -3,6 +3,14 @@ import SwiftUI
 import Combine
 import ServiceManagement
 
+protocol LoginItemService {
+    var status: SMAppService.Status { get }
+    func register() throws
+    func unregister() throws
+}
+
+extension SMAppService: LoginItemService {}
+
 struct Note: Codable, Equatable {
     var t: String
     var c: Int
@@ -136,7 +144,10 @@ final class AppModel: ObservableObject {
     /// Set when the panel is shown; month changes in the first moment (the jump back to today) are not animated.
     var shownAt = Date.distantPast
     var panelSettled: Bool { Date().timeIntervalSince(shownAt) > 0.3 }
-    @Published var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
+    private var loginItem: LoginItemService?
+    @Published private(set) var loginStatus: SMAppService.Status?
+    var launchAtLogin: Bool { loginStatus == .enabled }
+    var canToggleLogin: Bool { loginStatus != nil && loginStatus != .requiresApproval }
 
     var onMenuChange: (() -> Void)?
     var onHotkeyChange: (() -> Void)?
@@ -657,10 +668,23 @@ final class AppModel: ObservableObject {
         syncStatus = "iCloud 云盘 / 岁时 / notes.json · \(f.string(from: Date())) 已同步"
     }
 
+    // Even a status query can redirect an existing macOS login item to the calling bundle.
+    // Models for screenshots and tests must have no service, including when rendering Settings.
+    func connectLoginItem(_ service: LoginItemService) {
+        loginItem = service
+        refreshLoginItem()
+    }
+
+    func refreshLoginItem() {
+        guard let status = loginItem?.status, status != loginStatus else { return }
+        loginStatus = status
+    }
+
     func toggleLaunchAtLogin(_ on: Bool) {
-        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+        guard canToggleLogin, let loginItem else { return }
+        do { if on { try loginItem.register() } else { try loginItem.unregister() } }
         catch { NSLog("Suishi login item: \(error)") }
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        refreshLoginItem()
     }
 }
 

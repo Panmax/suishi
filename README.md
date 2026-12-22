@@ -98,7 +98,7 @@
 
 > 岁时尚未使用 Apple Developer ID 签名，也未经过 Apple 公证。若 macOS 提示无法验证开发者，请先核对下载来源和发布页的 SHA-256 校验值，再参阅 [Apple 安全打开指南](https://support.apple.com/zh-cn/102445)。
 
-已经安装过岁时？在「设置」中点「检查更新」即可。默认每天检查一次，后台下载，面板收起后安装。Sparkle 会验证更新源和更新包的签名。自动检查、自动安装和登录时自动打开都可以在设置里调整。
+已经安装过岁时？在「设置」中点「检查更新」即可。默认每天检查一次，后台下载，面板收起后安装。Sparkle 会验证更新源和更新包的签名。自动检查、自动安装和登录时自动打开都可以在设置里调整。要使用「登录时自动打开」，请从系统或个人的「应用程序」文件夹启动岁时。
 
 ## 备忘当天提醒
 
@@ -159,7 +159,7 @@
 
 ## 新一年的放假安排怎么来？
 
-v1.6.1 内置 2001 至 2027 年的放假安排。新安排发布后，无需等岁时发新版。
+v1.6.2 内置 2001 至 2027 年的放假安排。新安排发布后，无需等岁时发新版。
 
 1. [holiday-cn](https://github.com/NateScarlet/holiday-cn) 根据国务院办公厅通知整理数据。
 2. [同步任务](.github/workflows/sync-holidays.yml) 每天定时检查，数据校验和自动化测试通过后才更新 [holidays.json](data/holidays.json)。
@@ -191,11 +191,11 @@ ARCHS="arm64 x86_64" ./build.sh
 <details>
 <summary>测试、数据格式与截图</summary>
 
-先执行 `./build.sh`，再按需运行以下命令。提醒测试使用模拟通知中心，不会申请通知权限。
+先执行 `./build.sh`，再按需运行以下命令。截图和同步自测使用独立的应用副本，避免影响已安装岁时的登录项。提醒测试使用模拟通知中心，不会申请通知权限。
 
 ```bash
 node --test Tests/*.test.mjs
-"build/岁时.app/Contents/MacOS/Suishi" --selftest-sync
+./scripts/run-isolated.sh "build/岁时.app" --selftest-sync
 bash Tests/run-reminders.sh
 ```
 

@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 import UserNotifications
+import ServiceManagement
 
 @MainActor final class TestCenter: ReminderCenter {
     var status = UNAuthorizationStatus.notDetermined
@@ -35,6 +36,59 @@ import UserNotifications
 }
 
 @MainActor enum ReminderTests {
+    private static func checkLoginItem(_ model: AppModel, check: (Bool, String) -> Void) {
+        final class Stub: LoginItemService {
+            var current = SMAppService.Status.notRegistered
+            var reads = 0, writes = [Bool](), reject = false
+            var status: SMAppService.Status { reads += 1; return current }
+            func register() throws {
+                writes.append(true)
+                if reject { throw CocoaError(.fileWriteNoPermission) }
+                current = .enabled
+            }
+            func unregister() throws { writes.append(false); current = .notRegistered }
+        }
+
+        func allowed(_ path: String, _ bundleID: String? = "app.suishi.calendar") -> Bool {
+            AppDelegate.canManageLoginItem(bundleID: bundleID, bundleURL: URL(fileURLWithPath: path))
+        }
+        let user = FileManager.default.homeDirectoryForCurrentUser.path
+        check(allowed("/Applications/岁时.app") && allowed(user + "/Applications/岁时.app") &&
+              allowed("/Applications/工具/岁时.app"), "系统和个人应用程序目录支持登录项")
+        check(!allowed("/Applications/岁时.app", Bundle.main.bundleIdentifier) &&
+              !allowed("/Applications/岁时.app", "local.tests.suishi.tools") &&
+              !allowed("/Applications/岁时.app", nil) && Bundle.main.bundleIdentifier == "local.tests.suishi.offline",
+              "测试宿主和无标识副本不能访问正式登录项")
+        check(!allowed("/Applications-old/岁时.app") && !allowed("/Volumes/岁时/岁时.app") &&
+              !allowed(user + "/Code/suishi/build/岁时.app") && !allowed("/tmp/岁时.app"),
+              "构建、临时目录、镜像和相似目录名不能接管登录项")
+
+        model.refreshLoginItem()
+        model.toggleLaunchAtLogin(true)
+        check(model.loginStatus == nil && !model.canToggleLogin && !model.launchAtLogin, "截图与自测模型默认隔离，打开设置也不会接入登录项")
+        let item = Stub()
+        model.connectLoginItem(item)
+        check(item.reads == 1 && item.writes.isEmpty && !model.launchAtLogin, "启动只读取状态，不替用户开启自启")
+        model.toggleLaunchAtLogin(true)
+        check(model.launchAtLogin && item.writes == [true], "用户开启后按系统状态显示")
+        model.toggleLaunchAtLogin(false)
+        check(!model.launchAtLogin && item.writes == [true, false], "用户关闭后保持关闭")
+        item.current = .enabled
+        model.refreshLoginItem()
+        check(model.launchAtLogin && item.writes == [true, false], "系统设置改动后刷新，不重新注册")
+        item.current = .requiresApproval
+        model.refreshLoginItem()
+        model.toggleLaunchAtLogin(true)
+        check(!model.canToggleLogin && !model.launchAtLogin && item.writes == [true, false],
+              "等待系统批准时不尝试重新注册")
+        item.current = .notRegistered
+        item.reject = true
+        model.refreshLoginItem()
+        model.toggleLaunchAtLogin(true)
+        check(model.canToggleLogin && !model.launchAtLogin && item.writes == [true, false, true],
+              "注册失败时以系统实际状态为准，可重试")
+    }
+
     // Uses the isolated model defaults set by device(). Never register a real menu item or global monitor.
     private static func checkStatusClicks(_ panel: SuishiPanel, check: (Bool, String) -> Void) {
         let delegate = AppDelegate()
@@ -127,6 +181,7 @@ import UserNotifications
         check(panel.animationBehavior == .none && panel.styleMask.contains(.nonactivatingPanel),
               "日历仅保留自定义淡出，重开不叠加系统窗口动画")
         let nav = device("nav", TestCenter())
+        checkLoginItem(AppModel(), check: check)
         checkStatusClicks(panel, check: check)
         var updates = 0
         let observer = nav.objectWillChange.sink { updates += 1 }

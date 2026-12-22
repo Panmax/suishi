@@ -4,6 +4,7 @@ import Carbon.HIToolbox
 import Combine
 import UniformTypeIdentifiers
 import UserNotifications
+import ServiceManagement
 
 /// Opt-in debug log: `defaults write app.suishi.calendar debug -bool true` → ~/Library/Logs/Suishi/debug.log
 func dlog(_ s: @autoclosure () -> String) {
@@ -44,6 +45,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
     private var launchReminder: (day: YMD, anniversary: Bool)?
 
+    // Never let a build directory, mounted installer or translocated copy claim the login item.
+    static func canManageLoginItem(bundleID: String?, bundleURL: URL) -> Bool {
+        guard bundleID == "app.suishi.calendar", bundleURL.pathExtension == "app" else { return false }
+        let path = bundleURL.resolvingSymlinksInPath().pathComponents
+        let roots = FileManager.default.urls(for: .applicationDirectory, in: [.localDomainMask, .userDomainMask])
+        return roots.contains { path.starts(with: $0.resolvingSymlinksInPath().pathComponents) }
+    }
+
     func applicationWillFinishLaunching(_ n: Notification) {
         AppDelegate.shared = self
         UNUserNotificationCenter.current().delegate = self
@@ -72,7 +81,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         }
     }
 
-    func applicationDidBecomeActive(_ n: Notification) { model.reminders.checkPermission() }
+    func applicationDidBecomeActive(_ n: Notification) {
+        // The panel may still be on Settings after the user returns from System Settings.
+        if model.overlay == .settings { model.refreshLoginItem() }
+        model.reminders.checkPermission()
+    }
 
     func applicationDidFinishLaunching(_ n: Notification) {
         model.applyTheme()
@@ -592,6 +605,9 @@ MainActor.assumeIsolated { ReminderTests.run() }
 if CommandLine.arguments.contains("--snapshot") { Snapshot.run(CommandLine.arguments) }
 if CommandLine.arguments.contains("--selftest-sync") { SyncSelfTest.run() }
 let delegate = AppDelegate()
+if AppDelegate.canManageLoginItem(bundleID: Bundle.main.bundleIdentifier, bundleURL: Bundle.main.bundleURL) {
+    delegate.model.connectLoginItem(SMAppService.mainApp)
+}
 app.delegate = delegate
 if delegate.model.showInDock {
     delegate.model.setDockVisible(true)

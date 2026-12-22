@@ -11,6 +11,7 @@ enum Snapshot {
         let out = val("--snapshot")!
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("suishi-snapshot-\(UUID().uuidString)")
         AppModel.dataDirOverride = tmp
+        AppModel.cloudRootOverride = tmp.appendingPathComponent("cloud")
         let suite = tmp.appendingPathComponent("defaults").path     // plist lives in the temp folder, removed below
         AppModel.defaults = UserDefaults(suiteName: suite)!
 

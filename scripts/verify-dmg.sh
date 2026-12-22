@@ -11,4 +11,4 @@ test -d "$APP"
 test -L "$MNT/应用程序"
 test -f "$MNT/.DS_Store"
 codesign --verify --strict --deep "$APP"
-"$APP/Contents/MacOS/Suishi" --selftest-sync
+"$(dirname "$0")/run-isolated.sh" "$APP" --selftest-sync

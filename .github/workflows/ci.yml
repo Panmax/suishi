@@ -27,12 +27,12 @@ jobs:
       - name: Build
         run: ARCHS="arm64 x86_64" ./build.sh
       - name: iCloud sync self-test (two simulated Macs)
-        run: '"build/岁时.app/Contents/MacOS/Suishi" --selftest-sync'
+        run: './scripts/run-isolated.sh "build/岁时.app" --selftest-sync'
       - name: Local reminders (isolated notification center)
         run: bash Tests/run-reminders.sh
       - name: Smoke test (off-screen render)
         run: |
-          "build/岁时.app/Contents/MacOS/Suishi" --snapshot smoke.png --demo-notes
+          ./scripts/run-isolated.sh "build/岁时.app" --snapshot smoke.png --demo-notes
           test -s smoke.png
       - name: Package DMG
         run: OUT=Suishi-dev.dmg ./scripts/make-dmg.sh

@@ -929,9 +929,18 @@ struct SettingsOverlay: View {
     var body: some View {
         ScrollViewReader { proxy in
             settings.onAppear {
+                model.refreshLoginItem()
                 model.reminders.refresh()
                 if model.reminderSettings { proxy.scrollTo(ReminderSettings.anchor, anchor: .center) }
             }
+        }
+    }
+
+    private var loginHint: String {
+        switch model.loginStatus {
+        case nil: return "请将岁时移到「应用程序」文件夹后重新打开"
+        case .requiresApproval: return "请在「系统设置 → 通用 → 登录项」中允许岁时"
+        default: return ""
         }
     }
 
@@ -990,7 +999,9 @@ struct SettingsOverlay: View {
                     ReminderSettings(reminders: model.reminders, unavailable: !model.notesAvailable)
                         .id(ReminderSettings.anchor)
                     sep
-                    toggle("登录时自动打开", "", Binding(get: { model.launchAtLogin }, set: { model.toggleLaunchAtLogin($0) }))
+                    toggle("登录时自动打开", loginHint,
+                           Binding(get: { model.launchAtLogin }, set: { model.toggleLaunchAtLogin($0) }))
+                        .disabled(!model.canToggleLogin)
                     sep
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
