@@ -115,4 +115,89 @@ struct Checklist {
         }
         return Edit(range: span, replacement: result as String, selection: NSRange(location: lo, length: hi - lo))
     }
+
+    // MARK: - Unfinished task carryover
+
+    struct OpenTask: Equatable {
+        let taskIndex: Int
+        let bodyText: String
+    }
+
+    /// Non-empty unfinished `- [ ] ` tasks in top-to-bottom order. Fast-paths notes without `- [ ] `.
+    static func openTasks(in raw: String) -> [OpenTask] {
+        guard raw.contains(Self.open) else { return [] }
+        let list = Checklist(raw)
+        var out: [OpenTask] = []
+        for (idx, line) in list.tasks.enumerated() where line.done == false {
+            guard list.text.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted,
+                                             options: [], range: line.body).location != NSNotFound else { continue }
+            out.append(OpenTask(taskIndex: idx, bodyText: list.text.substring(with: line.body)))
+        }
+        return out
+    }
+
+    /// Toggle a specific task between `- [ ] ` and `- [x] ` while preserving surrounding text and line endings.
+    static func togglingTask(in raw: String, taskIndex: Int, expectedBody: String? = nil) -> String? {
+        let list = Checklist(raw)
+        guard list.tasks.indices.contains(taskIndex) else { return nil }
+        let line = list.tasks[taskIndex]
+        if let expectedBody, list.text.substring(with: line.body) != expectedBody { return nil }
+        let result = NSMutableString(string: list.text)
+        result.replaceCharacters(in: line.mark, with: line.done == true ? Self.open : Self.checked)
+        return result as String
+    }
+
+    /// Remove selected unfinished `- [ ] ` lines cleanly without leaving blank lines or disturbing CRLF/LF endings.
+    static func removingTasks(in raw: String, indices: Set<Int>, expectedBodies: [Int: String] = [:]) -> (remaining: String, removedBodies: [String]) {
+        guard !indices.isEmpty else { return (raw, []) }
+        let list = Checklist(raw)
+        var matched: [(idx: Int, line: Line, body: String)] = []
+        for (idx, line) in list.tasks.enumerated() where indices.contains(idx) && line.done == false {
+            guard list.text.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted,
+                                             options: [], range: line.body).location != NSNotFound else { continue }
+            let body = list.text.substring(with: line.body)
+            if let expected = expectedBodies[idx], expected != body { continue }
+            matched.append((idx, line, body))
+        }
+        guard !matched.isEmpty else { return (raw, []) }
+        let result = NSMutableString(string: list.text)
+        for item in matched.reversed() {
+            let line = item.line
+            let end = NSMaxRange(line.range)
+            if end < result.length {
+                let isCRLF = end + 1 < result.length && result.character(at: end) == 13 && result.character(at: end + 1) == 10
+                let nlLen = isCRLF ? 2 : ((result.character(at: end) == 10 || result.character(at: end) == 13) ? 1 : 0)
+                result.deleteCharacters(in: NSRange(location: line.start, length: line.range.length + nlLen))
+            } else {
+                let beforeLen: Int
+                if line.start >= 2 && result.character(at: line.start - 2) == 13 && result.character(at: line.start - 1) == 10 {
+                    beforeLen = 2
+                } else if line.start >= 1 && (result.character(at: line.start - 1) == 10 || result.character(at: line.start - 1) == 13) {
+                    beforeLen = 1
+                } else {
+                    beforeLen = 0
+                }
+                result.deleteCharacters(in: NSRange(location: line.start - beforeLen, length: beforeLen + line.range.length))
+            }
+        }
+        return (result as String, matched.map(\.body))
+    }
+
+    /// Append open tasks to a target day's note, replacing a trailing empty `- [ ] ` stub if present.
+    static func appendingOpenTasks(to raw: String, bodies: [String]) -> String {
+        let valid = bodies.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !valid.isEmpty else { return raw }
+        let useCRLF = raw.contains("\r\n") && !raw.replacingOccurrences(of: "\r\n", with: "").contains("\n")
+        let nl = useCRLF ? "\r\n" : "\n"
+        let block = valid.map { Self.open + $0 }.joined(separator: nl)
+        if raw.isEmpty || raw == Self.open { return block }
+        if raw.hasSuffix("\r\n" + Self.open) {
+            return String(raw.dropLast(Self.open.count)) + block
+        }
+        if raw.hasSuffix("\n" + Self.open) {
+            return String(raw.dropLast(Self.open.count)) + block
+        }
+        if raw.hasSuffix("\n") || raw.hasSuffix("\r") { return raw + block }
+        return raw + nl + block
+    }
 }

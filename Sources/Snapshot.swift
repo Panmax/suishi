@@ -34,6 +34,10 @@ enum Snapshot {
             model.setNote(t.adding(days: -4), text: "体检报告已出，复查血脂", color: 3)
             model.setNote(t.adding(days: 19), text: "", color: 5)
         }
+        if args.contains("--demo-carryover") {
+            let t = YMD.today
+            model.setNote(t.adding(days: -1), text: "冬至备忘\n- [x] 确认晚饭人数\n- [ ] 寄出年底发票\n- [ ] 给家里回电话", color: 1)
+        }
         if let w = val("--size")?.split(separator: "x").compactMap({ Double($0) }), w.count == 2 { model.resizePanel(to: CGSize(width: w[0], height: w[1])) }
         if let d = val("--date").flatMap(YMD.init(key:)) { model.select(d) }
         if let r = val("--range").flatMap(YMD.init(key:)) { model.select(r, shift: true) }

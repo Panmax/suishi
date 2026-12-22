@@ -7,10 +7,12 @@ struct NoteEditor: View {
     let day: YMD
     @State private var control = EditorControl()
     @State private var more = false
+    @State private var carryover = false
 
     var body: some View {
         VStack(spacing: 7) {
-            NoteEditorHeader(model: model, header: model.editorHeader, day: day, control: control, more: $more)
+            NoteEditorHeader(model: model, header: model.editorHeader, day: day,
+                             control: control, more: $more, carryover: $carryover)
             ZStack(alignment: .topLeading) {
                 ChecklistField(model: model, day: day, control: control, revision: model.notesRevision)
                 NotePlaceholder(model: model, header: model.editorHeader, day: day)
@@ -18,6 +20,9 @@ struct NoteEditor: View {
             .frame(height: 126)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(T.work))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .onChange(of: day) { _, _ in
+            if carryover { carryover = false }
         }
         .onReceive(model.$focusTick.dropFirst()) { _ in
             let target = model.selected
@@ -39,17 +44,21 @@ private struct NoteEditorHeader: View {
     let day: YMD
     let control: EditorControl
     @Binding var more: Bool
+    @Binding var carryover: Bool
 
     var body: some View {
         let _ = header.tick
+        let _ = model.notesRevision
         let raw = model.notes[day.key]?.t ?? ""
         let list = header.summary(for: day, raw: raw)
         let crossMonth = day.y != model.viewY || day.m != model.viewM
+        let prompt = (day == model.today && !crossMonth && model.notesAvailable) ? model.carryoverPrompt() : nil
+        let showCarryover = day == model.today && !crossMonth && model.notesAvailable && (prompt != nil || carryover)
         let fullTitle = !crossMonth ? "记录" :
             (day.y == model.viewY ? "记录 · \(day.m)月\(day.d)日" : "记录 · \(day.y)年\(day.m)月\(day.d)日")
         let compactTitle = !crossMonth ? "记录" :
             (day.y == model.viewY ? "记录·\(day.m)/\(day.d)" : String(format: "记录·%02d/%d/%d", day.y % 100, day.m, day.d))
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
                     Text(fullTitle)
@@ -77,6 +86,9 @@ private struct NoteEditorHeader: View {
                 }
             }
             Spacer(minLength: 2)
+            if showCarryover {
+                CarryoverPill(model: model, prompt: prompt, control: control, isPresented: $carryover)
+            }
             Button { control.textView?.toggleList() } label: {
                 Label("待办", systemImage: "checklist")
                     .font(.system(size: 12)).foregroundStyle(T.red).fixedSize()
@@ -103,6 +115,246 @@ private struct NoteEditorHeader: View {
                     }.padding(14).frame(width: 196).background(T.card)
                 }
         }.frame(height: 23).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct CarryoverPill: View {
+    @ObservedObject var model: AppModel
+    let prompt: AppModel.CarryoverPrompt?
+    let control: EditorControl
+    @Binding var isPresented: Bool
+
+    private func pillContent(_ text: String, cleared: Bool) -> some View {
+        HStack(spacing: 4) {
+            if cleared {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(T.green)
+            } else {
+                Circle().fill(T.red).frame(width: 5, height: 5)
+            }
+            Text(text)
+                .font(.system(size: 11.5, weight: .regular))
+                .monospacedDigit()
+                .foregroundStyle(cleared ? T.green : T.ink2)
+                .fixedSize()
+        }
+        .padding(.horizontal, 7)
+        .frame(height: 23)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(cleared ? T.greenSoft : T.work)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(cleared ? Color.clear : T.line, lineWidth: 0.5)
+        )
+    }
+
+    var body: some View {
+        let label = prompt?.fullLabel ?? "已处理"
+        Button { isPresented.toggle() } label: {
+            if let prompt {
+                ViewThatFits(in: .horizontal) {
+                    pillContent(prompt.fullLabel, cleared: false)
+                    pillContent(prompt.compactLabel, cleared: false)
+                    pillContent("\(prompt.totalOpen)", cleared: false)
+                }
+            } else {
+                pillContent("已处理", cleared: true)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(prompt.map { "\($0.fullLabel)，点击查看或顺延到今天" } ?? "近期未完成待办已处理")
+        .help(label + "：可在原日期直接勾掉，或顺延到今天")
+        .popover(isPresented: $isPresented, arrowEdge: .top) {
+            CarryoverPopover(model: model, control: control, isPresented: $isPresented)
+        }
+    }
+}
+
+private struct CarryoverPopover: View {
+    @ObservedObject var model: AppModel
+    let control: EditorControl
+    @Binding var isPresented: Bool
+    @State private var slots: [AppModel.CarryoverItem] = []
+
+    private struct DisplayGroup: Identifiable {
+        let day: YMD
+        let daysAgo: Int
+        let items: [AppModel.CarryoverItem]
+        var id: String { day.key }
+        var title: String {
+            switch daysAgo {
+            case 1: return "昨天 · \(day.m)月\(day.d)日"
+            case 2: return "前天 · \(day.m)月\(day.d)日"
+            default: return "\(day.m)月\(day.d)日 \(day.weekdayName)"
+            }
+        }
+    }
+
+    private var groups: [DisplayGroup] {
+        var out: [DisplayGroup] = []
+        for slot in slots {
+            if let last = out.last, last.day == slot.day {
+                out[out.count - 1] = DisplayGroup(day: last.day, daysAgo: last.daysAgo, items: last.items + [slot])
+            } else {
+                out.append(DisplayGroup(day: slot.day, daysAgo: slot.daysAgo, items: [slot]))
+            }
+        }
+        return out
+    }
+
+    private var remainingOpenSlots: [AppModel.CarryoverItem] {
+        slots.filter {
+            model.isCarryoverTaskDone(day: $0.day, taskIndex: $0.taskIndex, expectedBody: $0.bodyText) == false
+        }
+    }
+
+    private func moveSingle(_ slot: AppModel.CarryoverItem) {
+        control.textView?.commitComposition()
+        guard model.moveCarryoverToToday([slot]) > 0 else { return }
+        var next: [AppModel.CarryoverItem] = []
+        for item in slots {
+            if item.id == slot.id { continue }
+            if item.day == slot.day && item.taskIndex > slot.taskIndex {
+                next.append(AppModel.CarryoverItem(day: item.day, daysAgo: item.daysAgo,
+                                                   taskIndex: item.taskIndex - 1, bodyText: item.bodyText))
+            } else {
+                next.append(item)
+            }
+        }
+        slots = next
+        if slots.isEmpty || remainingOpenSlots.isEmpty {
+            let anyInPlace = slots.contains {
+                model.isCarryoverTaskDone(day: $0.day, taskIndex: $0.taskIndex, expectedBody: $0.bodyText) != nil
+            }
+            if !anyInPlace { isPresented = false }
+        }
+    }
+
+    private func moveAllOpen() {
+        control.textView?.commitComposition()
+        let open = remainingOpenSlots
+        guard !open.isEmpty else { isPresented = false; return }
+        if model.moveCarryoverToToday(open) > 0 {
+            isPresented = false
+        }
+    }
+
+    @ViewBuilder
+    private var groupListContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(groups) { group in
+                VStack(alignment: .leading, spacing: 4) {
+                    Button {
+                        isPresented = false
+                        model.jump(to: group.day)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(group.title)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(T.mute)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(T.mute.opacity(0.75))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("查看 \(group.title) 记录")
+                    .help("跳转到 \(group.day.m)月\(group.day.d)日")
+
+                    ForEach(group.items) { slot in
+                        let done = model.isCarryoverTaskDone(day: slot.day, taskIndex: slot.taskIndex,
+                                                             expectedBody: slot.bodyText) ?? true
+                        HStack(alignment: .firstTextBaseline, spacing: 7) {
+                            Button {
+                                control.textView?.commitComposition()
+                                _ = model.toggleCarryoverTask(day: slot.day, taskIndex: slot.taskIndex,
+                                                              expectedBody: slot.bodyText)
+                            } label: {
+                                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 13.5))
+                                    .foregroundStyle(done ? T.red : T.mute)
+                                    .frame(width: 20, height: 20)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel((done ? "恢复未完成，" : "在原日期标记完成，") + slot.bodyText)
+                            .help(done ? "点击恢复为未完成" : "在原日期直接标记完成")
+
+                            Text(slot.bodyText)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(done ? T.mute : T.ink)
+                                .strikethrough(done, color: T.mute)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                            if !done {
+                                Button {
+                                    moveSingle(slot)
+                                } label: {
+                                    Text("移到今天")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(T.red)
+                                        .fixedSize()
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3)
+                                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(T.redSoft))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("移到今天，" + slot.bodyText)
+                                .help("从原日期移出并追加到今天")
+                            }
+                        }
+                        .padding(.vertical, 1.5)
+                    }
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        let _ = model.notesRevision
+        let openCount = remainingOpenSlots.count
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("近期未完待办")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(T.ink)
+                Spacer()
+                if openCount >= 2 {
+                    Button(action: moveAllOpen) {
+                        Text("全部移到今天")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(T.red)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("全部移到今天，共 \(openCount) 项")
+                }
+            }
+            Divider()
+            if slots.count > 6 {
+                ScrollView(showsIndicators: true) {
+                    groupListContent.padding(.trailing, 2)
+                }
+                .frame(maxHeight: 240)
+            } else if !slots.isEmpty {
+                groupListContent
+            } else {
+                Text("近期待办已全部处理")
+                    .font(.system(size: 12))
+                    .foregroundStyle(T.mute)
+                    .padding(.vertical, 4)
+            }
+        }
+        .padding(14)
+        .frame(width: 268)
+        .background(T.card)
+        .onAppear {
+            slots = model.carryoverPrompt()?.allItems ?? []
+        }
     }
 }
 
@@ -297,6 +549,15 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
     override func unmarkText() {
         super.unmarkText()
         commit()
+    }
+
+    func commitComposition() {
+        if hasMarkedText() { unmarkText() }
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        let base = super.accessibilityChildren() ?? []
+        return buttons.isEmpty ? (base.isEmpty ? nil : base) : base + buttons
     }
 
     private func commit() {

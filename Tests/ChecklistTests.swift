@@ -211,5 +211,37 @@ import SwiftUI
         view.scroll(.zero)
         RunLoop.main.run(until: Date().addingTimeInterval(0.08))
         check(view.subviews.compactMap { $0 as? NSButton }.contains { $0.tag == 0 }, "滚回开头更新勾选控件")
+        check((view.accessibilityChildren() ?? []).contains { ($0 as? NSButton)?.tag == 0 }, "无障碍树暴露待办勾选按钮供屏幕阅读器操作")
+
+        // Carryover pure text helpers: openTasks, togglingTask, removingTasks (LF / CRLF / EOF / consecutive), appendingOpenTasks
+        let carryDoc = "会议纪要\r\n- [ ] 寄出合同\r\n- [ ]   \r\n- [X] 已归档\r\n- [ ] 回电话"
+        let openItems = Checklist.openTasks(in: carryDoc)
+        check(openItems == [Checklist.OpenTask(taskIndex: 0, bodyText: "寄出合同"),
+                            Checklist.OpenTask(taskIndex: 3, bodyText: "回电话")],
+              "提取未完成待办跳过空白待办与已完成项，保留准确任务序号")
+
+        let toggled = Checklist.togglingTask(in: carryDoc, taskIndex: 3, expectedBody: "回电话")
+        check(toggled == "会议纪要\r\n- [ ] 寄出合同\r\n- [ ]   \r\n- [X] 已归档\r\n- [x] 回电话" &&
+              Checklist.togglingTask(in: toggled!, taskIndex: 3, expectedBody: "回电话") == carryDoc &&
+              Checklist.togglingTask(in: carryDoc, taskIndex: 3, expectedBody: "不匹配") == nil,
+              "原日期勾选与撤销保持 CRLF 换行及正文校验")
+
+        let remBoth = Checklist.removingTasks(in: "备注\n- [ ] 甲\n- [ ] 乙", indices: [0, 1])
+        check(remBoth.remaining == "备注" && remBoth.removedBodies == ["甲", "乙"],
+              "连续删除末尾多项待办不留多余空行")
+
+        let remAll = Checklist.removingTasks(in: "- [ ] 唯一待办", indices: [0])
+        check(remAll.remaining == "" && remAll.removedBodies == ["唯一待办"],
+              "移走唯一一行待办后正文清空为纯空串")
+
+        let remCRLF = Checklist.removingTasks(in: "- [ ] 头\r\n正文\r\n- [x] 留\r\n- [ ] 尾", indices: [0, 2])
+        check(remCRLF.remaining == "正文\r\n- [x] 留" && remCRLF.removedBodies == ["头", "尾"],
+              "CRLF 混排移除首尾未完待办保留中间正文与已完成项")
+
+        check(Checklist.appendingOpenTasks(to: "", bodies: ["买茶", "取件"]) == "- [ ] 买茶\n- [ ] 取件" &&
+              Checklist.appendingOpenTasks(to: "- [ ] ", bodies: ["买茶"]) == "- [ ] 买茶" &&
+              Checklist.appendingOpenTasks(to: "晨会\n- [ ] ", bodies: ["买茶"]) == "晨会\n- [ ] 买茶" &&
+              Checklist.appendingOpenTasks(to: "晨会\r\n记录", bodies: ["买茶"]) == "晨会\r\n记录\r\n- [ ] 买茶",
+              "顺延追加到今天：复用尾部空白待办占位并继承换行风格")
     }
 }

@@ -54,6 +54,12 @@ struct YMD: Hashable, Codable, Comparable {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: dt)
         return YMD(c.year!, c.month!, c.day!)
     }
+    var weekdayName: String {
+        let table = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4]
+        let yy = m < 3 ? y - 1 : y
+        let w = (yy + yy / 4 - yy / 100 + yy / 400 + table[m - 1] + d) % 7
+        return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][w]
+    }
     static func < (a: YMD, b: YMD) -> Bool { (a.y, a.m, a.d) < (b.y, b.m, b.d) }
 }
 

@@ -149,6 +149,177 @@ final class AppModel: ObservableObject {
         return p
     }
     var visibleNoteCount: Int { notes.values.reduce(0) { $0 + ($1.isEmpty ? 0 : 1) } }
+
+    // MARK: unfinished todo carryover
+    static let carryoverLookbackDays = 7
+
+    struct CarryoverItem: Identifiable, Equatable {
+        let day: YMD
+        let daysAgo: Int
+        let taskIndex: Int
+        let bodyText: String
+        var id: String { "\(day.key)#\(taskIndex)" }
+    }
+
+    struct CarryoverGroup: Identifiable, Equatable {
+        let day: YMD
+        let daysAgo: Int
+        let items: [CarryoverItem]
+        var id: String { day.key }
+        var title: String {
+            switch daysAgo {
+            case 1: return "昨天 · \(day.m)月\(day.d)日"
+            case 2: return "前天 · \(day.m)月\(day.d)日"
+            default: return "\(day.m)月\(day.d)日 \(day.weekdayName)"
+            }
+        }
+    }
+
+    struct CarryoverPrompt: Equatable {
+        let totalOpen: Int
+        let fullLabel: String
+        let compactLabel: String
+        let groups: [CarryoverGroup]
+        var allItems: [CarryoverItem] { groups.flatMap(\.items) }
+    }
+
+    private var cachedCarryover: (today: YMD, rev: Int, prompt: CarryoverPrompt?) = (YMD(0, 0, 0), -1, nil)
+
+    func carryoverPrompt() -> CarryoverPrompt? {
+        guard notesAvailable else { return nil }
+        if cachedCarryover.today == today && cachedCarryover.rev == notesRevision {
+            return cachedCarryover.prompt
+        }
+        var groups: [CarryoverGroup] = []
+        var total = 0
+        for daysAgo in 1...Self.carryoverLookbackDays {
+            let d = today.adding(days: -daysAgo)
+            guard let raw = notes[d.key]?.t, !raw.isEmpty else { continue }
+            let open = Checklist.openTasks(in: raw)
+            guard !open.isEmpty else { continue }
+            let items = open.map { CarryoverItem(day: d, daysAgo: daysAgo, taskIndex: $0.taskIndex, bodyText: $0.bodyText) }
+            total += items.count
+            groups.append(CarryoverGroup(day: d, daysAgo: daysAgo, items: items))
+        }
+        let prompt: CarryoverPrompt?
+        if groups.isEmpty {
+            prompt = nil
+        } else if groups.count == 1, let g = groups.first {
+            let full: String
+            let compact: String
+            switch g.daysAgo {
+            case 1:
+                full = "昨日 \(total) 项未完"
+                compact = "昨 \(total) 未完"
+            case 2:
+                full = "前日 \(total) 项未完"
+                compact = "前 \(total) 未完"
+            default:
+                full = "\(g.day.m)/\(g.day.d) \(total) 项未完"
+                compact = "\(g.day.m)/\(g.day.d)·\(total)"
+            }
+            prompt = CarryoverPrompt(totalOpen: total, fullLabel: full, compactLabel: compact, groups: groups)
+        } else {
+            prompt = CarryoverPrompt(totalOpen: total,
+                                     fullLabel: "近7日 \(total) 项未完",
+                                     compactLabel: "近 \(total) 未完",
+                                     groups: groups)
+        }
+        cachedCarryover = (today, notesRevision, prompt)
+        return prompt
+    }
+
+    func isCarryoverTaskDone(day: YMD, taskIndex: Int, expectedBody: String) -> Bool? {
+        guard let raw = notes[day.key]?.t else { return nil }
+        let list = Checklist(raw)
+        guard list.tasks.indices.contains(taskIndex),
+              list.text.substring(with: list.tasks[taskIndex].body) == expectedBody else { return nil }
+        return list.tasks[taskIndex].done == true
+    }
+
+    @discardableResult
+    func toggleCarryoverTask(day: YMD, taskIndex: Int, expectedBody: String) -> Bool {
+        guard ensureLoaded(), let cur = notes[day.key],
+              let nextText = Checklist.togglingTask(in: cur.t, taskIndex: taskIndex, expectedBody: expectedBody) else { return false }
+        var candidate = notes
+        let now = Date().timeIntervalSince1970
+        var updated = cur
+        updated.t = nextText
+        updated.u = max((cur.u ?? 0) + 0.001, now)
+        candidate[day.key] = updated
+        return commitCarryover(candidate, changedKeys: [day.key])
+    }
+
+    @discardableResult
+    func moveCarryoverToToday(_ targets: [CarryoverItem]) -> Int {
+        guard ensureLoaded(), !targets.isEmpty else { return 0 }
+        var byDay: [YMD: [CarryoverItem]] = [:]
+        for item in targets where item.day != today {
+            byDay[item.day, default: []].append(item)
+        }
+        guard !byDay.isEmpty else { return 0 }
+        var candidate = notes
+        let now = Date().timeIntervalSince1970
+        var changedKeys = Set<String>()
+        var matchedIDs = Set<String>()
+        for (sourceDay, items) in byDay {
+            guard let cur = candidate[sourceDay.key] else { continue }
+            let indices = Set(items.map(\.taskIndex))
+            var expected: [Int: String] = [:]
+            for item in items { expected[item.taskIndex] = item.bodyText }
+            let list = Checklist(cur.t)
+            for item in items {
+                if list.tasks.indices.contains(item.taskIndex),
+                   list.tasks[item.taskIndex].done == false,
+                   list.text.substring(with: list.tasks[item.taskIndex].body) == item.bodyText,
+                   !item.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    matchedIDs.insert(item.id)
+                }
+            }
+            let (remaining, removed) = Checklist.removingTasks(in: cur.t, indices: indices, expectedBodies: expected)
+            guard !removed.isEmpty else { continue }
+            var updated = cur
+            updated.t = remaining
+            updated.u = max((cur.u ?? 0) + 0.001, now)
+            candidate[sourceDay.key] = updated
+            changedKeys.insert(sourceDay.key)
+        }
+        var seen = Set<String>()
+        var orderedBodies: [String] = []
+        for item in targets where matchedIDs.contains(item.id) && seen.insert(item.id).inserted {
+            orderedBodies.append(item.bodyText)
+        }
+        guard !orderedBodies.isEmpty else { return 0 }
+        let todayPrev = candidate[today.key] ?? Note(t: "", c: 0)
+        var updatedToday = todayPrev
+        updatedToday.t = Checklist.appendingOpenTasks(to: todayPrev.t, bodies: orderedBodies)
+        updatedToday.u = max((todayPrev.u ?? 0) + 0.001, now)
+        candidate[today.key] = updatedToday
+        changedKeys.insert(today.key)
+        guard commitCarryover(candidate, changedKeys: changedKeys) else { return 0 }
+        return orderedBodies.count
+    }
+
+    private func commitCarryover(_ candidate: [String: Note], changedKeys: Set<String>) -> Bool {
+        let allEdits: Set<String>? = mergedChanges ? nil : editedText.union(changedKeys)
+        do {
+            try persist(candidate, edits: allEdits)
+            notes = candidate
+            cachedCarryover.rev = -1
+            notesRevision &+= 1
+            syncEditorHeader()
+            if icloud {
+                localGen += 1
+                cloudSync()
+            }
+            return true
+        } catch CocoaError.fileWriteFileExists {
+            localIssue = .changed
+        } catch {
+            localIssue = .write
+        }
+        return false
+    }
     enum LocalIssue: String {
         case unreadable = "无法读取本机记录，已暂停编辑"
         case corrupt = "无法解析记录，原文件已保留"
@@ -398,7 +569,10 @@ final class AppModel: ObservableObject {
         if let text { n.t = text }
         if let color { n.c = color }
         guard n != previous else { return }
-        if previous.t != n.t { editedText.insert(key) }
+        if previous.t != n.t {
+            editedText.insert(key)
+            cachedCarryover.rev = -1
+        }
         n.u = Date().timeIntervalSince1970
         needsSave = true
         notes[key] = n

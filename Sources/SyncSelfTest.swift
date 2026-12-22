@@ -242,6 +242,24 @@ enum SyncSelfTest {
         check(calendar.engine.day(valentines)?.chips.contains { $0.t.contains("测试假期") } == true &&
               calendar.engine.yearEvents(2027)?.months[1].t == "测试假期", "更新假期后详情和跳转列表都刷新")
 
+        // —— v1.7.0 carryover across two iCloud-synced Macs: moving the sole task on yesterday creates a tombstone and never resurrects or duplicates ——
+        AppModel.cloudRootOverride = tmp.appendingPathComponent("cloud-carry")
+        try? FileManager.default.createDirectory(at: AppModel.cloudRootOverride!, withIntermediateDirectories: true)
+        let ca = device("carry-a"), cb = device("carry-b")
+        let cToday = ca.today, cYesterday = cToday.adding(days: -1)
+        ca.setICloud(true); cb.setICloud(true)
+        ca.setNote(cYesterday, text: "- [ ] 续费域名")
+        ca.syncNowBlocking(); cb.syncNowBlocking()
+        check(cb.carryoverPrompt()?.fullLabel == "昨日 1 项未完", "双机同步：另一台 Mac 看到昨日未完成待办提示")
+        tick()
+        let movedN = ca.moveCarryoverToToday(ca.carryoverPrompt()?.allItems ?? [])
+        ca.syncNowBlocking(); cb.syncNowBlocking()
+        check(movedN == 1 &&
+              ca.note(cYesterday) == nil && cb.note(cYesterday) == nil &&
+              ca.note(cToday)?.t == "- [ ] 续费域名" && cb.note(cToday)?.t == "- [ ] 续费域名" &&
+              cb.carryoverPrompt() == nil,
+              "双机同步：顺延唯一待办后昨日墓碑与今日新待办同步收敛，不复活不重复")
+
         print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
         for s in suites { UserDefaults().removePersistentDomain(forName: s) }
         try? FileManager.default.removeItem(at: tmp)           // exit() skips defers — clean up explicitly

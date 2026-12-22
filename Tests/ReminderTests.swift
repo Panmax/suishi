@@ -820,6 +820,68 @@ import ServiceManagement
             nightEditing.isUserEditingNote = { true }
             nightEditing.refreshDay()
             check(nightEditing.today == YMD.today && nightEditing.selected == stale, "零点正在输入备忘时只更新菜单栏今天，不强行切走当前编辑日")
+
+            // v1.7.0: Unfinished todo carryover (7-day lookback, single/multi-day labels, atomic move, in-place toggle, no bogus reminder, write-failure rollback)
+            let carryCenter = TestCenter()
+            carryCenter.status = .authorized
+            let carry = device("carryover", carryCenter)
+            carry.reminders.enable()
+            wait(carry.reminders)
+            let cToday = carry.today
+            let y1 = cToday.adding(days: -1)
+            let y3 = cToday.adding(days: -3)
+            let y8 = cToday.adding(days: -8)
+
+            check(carry.carryoverPrompt() == nil, "无历史未完成待办时不显示轻提示")
+            carry.setNote(y8, text: "- [ ] 八天前旧事")
+            carry.setNote(y1, text: "昨日记录\n- [x] 已做完\n- [ ]   ")
+            check(carry.carryoverPrompt() == nil, "超过 7 天、已完成及空白待办不触发轻提示")
+
+            carry.setNote(y3, text: "- [ ] 周五周报", color: 2)
+            let pFriday = carry.carryoverPrompt()
+            check(pFriday?.totalOpen == 1 && pFriday?.fullLabel == "\(y3.m)/\(y3.d) 1 项未完",
+                  "跨周末回看 7 天内单日未完待办，标出对应月/日")
+
+            carry.setNote(y1, text: "昨日纪要\n- [ ] 寄发票\n- [x] 订机票\n- [ ] 回电话", color: 1)
+            let pMulti = carry.carryoverPrompt()
+            check(pMulti?.totalOpen == 3 && pMulti?.fullLabel == "近7日 3 项未完" && pMulti?.groups.count == 2,
+                  "多日存在未完待办时汇总为近7日提示并按最近日期优先分组")
+
+            // Complete Friday item in place, leaving only yesterday's 2 items -> label switches to "昨日 2 项未完"
+            check(carry.toggleCarryoverTask(day: y3, taskIndex: 0, expectedBody: "周五周报"), "原日期直接勾选完成")
+            check(carry.note(y3)?.t == "- [x] 周五周报" && carry.note(y3)?.c == 2 &&
+                  carry.carryoverPrompt()?.fullLabel == "昨日 2 项未完",
+                  "原日期勾选保留颜色标记，提示自动收敛为昨日 2 项未完")
+
+            // Move 1 item from yesterday to today atomically
+            carry.setNote(cToday, text: "今日早会")
+            check(carry.writeNotes(), "保存今日初始文字")
+            let firstMove = carry.carryoverPrompt()!.groups[0].items[0]
+            check(carry.moveCarryoverToToday([firstMove]) == 1, "单条待办顺延到今天")
+            check(carry.note(y1)?.t == "昨日纪要\n- [x] 订机票\n- [ ] 回电话" && carry.note(y1)?.c == 1 &&
+                  carry.note(cToday)?.t == "今日早会\n- [ ] 寄发票",
+                  "顺延后原日期仅移除该条未完待办并保留正文与已完成项，今天末尾追加该待办")
+            wait(carry.reminders)
+            check(!carry.reminders.includes(cToday.key), "顺延到今天的待办不误触发当天新建提醒")
+
+            // Simulate disk write failure (read-only directory blocks .atomic rename) -> atomic rollback, neither day half-mutated!
+            let carryDir = carry.localURL.deletingLastPathComponent()
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: carryDir.path)
+            let remainingItem = carry.carryoverPrompt()!.allItems
+            let failedCount = carry.moveCarryoverToToday(remainingItem)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: carryDir.path)
+            check(failedCount == 0 && carry.localIssue == .write &&
+                  carry.note(y1)?.t == "昨日纪要\n- [x] 订机票\n- [ ] 回电话" &&
+                  carry.note(cToday)?.t == "今日早会\n- [ ] 寄发票",
+                  "写盘失败时顺延操作整批回滚，绝不出现原日已删而今日未写入的半状态")
+
+            // Retry after permission restored -> succeeds and clears prompt
+            check(carry.moveCarryoverToToday(carry.carryoverPrompt()!.allItems) == 1 &&
+                  carry.localIssue == nil &&
+                  carry.carryoverPrompt() == nil &&
+                  carry.note(y1)?.t == "昨日纪要\n- [x] 订机票" &&
+                  carry.note(cToday)?.t == "今日早会\n- [ ] 寄发票\n- [ ] 回电话",
+                  "恢复权限后顺延成功落盘，未完提示自动消失")
         } catch { check(false, "跨机与队列检查异常 \(error)") }
         print(failures == 0 ? "ALL PASS" : "\(failures) FAIL")
         exit(failures == 0 ? 0 : 1)

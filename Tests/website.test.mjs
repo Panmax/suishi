@@ -33,6 +33,7 @@ test('官网说明翻月等高、待办与提醒，并提供对应的实机截�
   assert.doesNotMatch(html, /固定\s*[六6]\s*行/);
   assert.match(html, /四至六行/);
   assert.match(html, /备忘当天提醒[^<]*跳过已完成的待办/);
+  assert.match(html, /顺延/);
   assert.match(html, /<kbd>⇧<\/kbd><kbd>⌘<\/kbd><kbd>L<\/kbd>/);
   const gallery = html.slice(html.indexOf('<div class="gallery">'), html.indexOf('<section id="install"'));
   assert.ok(gallery.includes('img/note.webp') && gallery.includes('待办'));
