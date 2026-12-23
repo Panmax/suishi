@@ -1,0 +1,105 @@
+<!doctype html>
+<!-- First-open Gatekeeper guide for README.md (rendered by headless Chrome at 1120x400 @2x -> docs/gatekeeper.png). -->
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+body{
+  margin:0;width:1120px;height:400px;overflow:hidden;
+  background:#F6F2EA;color:#22201C;
+  font-family:"PingFang SC",-apple-system,BlinkMacSystemFont,sans-serif;
+  padding:28px 32px;display:grid;grid-template-columns:1fr 1fr;gap:24px;
+}
+.card{
+  background:#FBF9F4;border:1px solid rgba(34,32,28,.10);border-radius:18px;
+  padding:22px 24px;display:flex;flex-direction:column;justify-content:space-between;
+  box-shadow:0 10px 26px -20px rgba(34,32,28,.25);
+}
+.step{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;color:#22201C}
+.step i{
+  font-style:normal;font-family:"Songti SC",serif;font-weight:900;font-size:13.5px;
+  background:#B9442F;color:#fff;padding:3px 11px;border-radius:999px;letter-spacing:.05em;
+}
+.mock{
+  background:#FFFFFF;border:1px solid rgba(34,32,28,.10);border-radius:14px;
+  padding:20px 20px;margin:14px 0;flex:1;display:flex;flex-direction:column;justify-content:center;
+  box-shadow:0 14px 30px -22px rgba(0,0,0,.28);
+}
+.alert{max-width:330px;margin:0 auto;text-align:center}
+.icon-wrap{position:relative;width:54px;height:54px;margin:0 auto 10px}
+.icon-wrap img{width:54px;height:54px;border-radius:12px;display:block}
+.warn{
+  position:absolute;right:-5px;bottom:-3px;width:22px;height:22px;border-radius:50%;
+  background:#F5A623;color:#fff;font:800 13px/22px -apple-system,sans-serif;text-align:center;
+  box-shadow:0 2px 5px rgba(0,0,0,.25);
+}
+.a-title{font-weight:700;font-size:16px;margin-bottom:5px}
+.a-desc{font-size:12.5px;line-height:1.48;color:#5E584F;margin-bottom:15px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{
+  font-size:13.5px;font-weight:500;padding:7px 12px;border-radius:8px;
+  border:1px solid rgba(34,32,28,.10);background:#F3F1EC;color:#9C958A;
+}
+.btn.hit{
+  background:#B9442F;border-color:#B9442F;color:#fff;font-weight:600;
+  box-shadow:0 0 0 4px rgba(185,68,47,.20);
+}
+.win-bar{
+  display:flex;align-items:center;gap:7px;padding-bottom:11px;margin-bottom:13px;
+  border-bottom:1px solid rgba(34,32,28,.09);font-size:13px;color:#5E584F;
+}
+.dots{display:flex;gap:6px;margin-right:6px}
+.dots span{width:10px;height:10px;border-radius:50%}
+.dots span:nth-child(1){background:#ED6A5E}
+.dots span:nth-child(2){background:#F4BF4F}
+.dots span:nth-child(3){background:#61C554}
+.sec{font-size:12px;font-weight:600;color:#9C958A;margin-bottom:8px}
+.row{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  padding:13px 14px;border-radius:10px;border:1px solid rgba(34,32,28,.10);background:#FAF8F3;
+}
+.row-text{font-size:13.5px;line-height:1.45;color:#22201C}
+.row-btn{
+  flex-shrink:0;font-size:13.5px;font-weight:600;padding:6px 14px;border-radius:8px;
+  background:#B9442F;color:#fff;box-shadow:0 0 0 4px rgba(185,68,47,.20);
+}
+.sub{margin-top:10px;font-size:12px;color:#8E877C}
+.cap{margin:0;font-size:13.5px;color:#5E584F;line-height:1.5}
+.cap b{color:#22201C}
+</style></head><body>
+  <div class="card">
+    <div class="step"><i>第一步</i>在系统提示框中点「完成」</div>
+    <div class="mock">
+      <div class="alert">
+        <div class="icon-wrap">
+          <img src="../Resources/icon-1024.png" alt="">
+          <span class="warn">!</span>
+        </div>
+        <div class="a-title">未打开“岁时”</div>
+        <div class="a-desc">Apple 无法验证“岁时”是否包含可能危害 Mac 安全或泄漏隐私的恶意软件。</div>
+        <div class="btns">
+          <span class="btn">移到废纸篓</span>
+          <span class="btn hit">完成</span>
+        </div>
+      </div>
+    </div>
+    <p class="cap">首次在「应用程序」中打开岁时会弹出此提示。点右侧<b>「完成」</b>即可，不要点移到废纸篓。</p>
+  </div>
+
+  <div class="card">
+    <div class="step"><i>第二步</i>系统设置 › 隐私与安全性 › 点「仍要打开」</div>
+    <div class="mock">
+      <div>
+        <div class="win-bar">
+          <span class="dots"><span></span><span></span><span></span></span>
+          <span>系统设置</span><span style="color:#9C958A">›</span><b style="color:#22201C">隐私与安全性</b>
+        </div>
+        <div class="sec">安全性</div>
+        <div class="row">
+          <span class="row-text">已阻止使用“岁时”，因为来自身份不明的开发者。</span>
+          <span class="row-btn">仍要打开</span>
+        </div>
+        <div class="sub">输入 Mac 登录密码或按触控 ID 确认；仅首次需要，后续自动更新不再拦截</div>
+      </div>
+    </div>
+    <p class="cap">打开<b>「系统设置」→「隐私与安全性」</b>，滑到底部点<b>「仍要打开」</b>。macOS 14 也可按住 Control 点岁时选「打开」。</p>
+  </div>
+</body></html>

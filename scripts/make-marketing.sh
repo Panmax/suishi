@@ -27,8 +27,9 @@ CLOCK="$(date +%-m月%-d日) 周${WEEK[$(date +%w)]} $(date +%H:%M)"
 enc() { node -e "process.stdout.write(encodeURIComponent(process.argv[1]))" "$1"; }
 shot "packaging/hero.html?d=$(date +%-d)&lunar=$(enc "$LUNAR")&clock=$(enc "$CLOCK")" 1200 680 docs/hero.png
 shot "packaging/themes.html" 1125 832 docs/themes.png
+shot "packaging/gatekeeper.html" 1120 400 docs/gatekeeper.png
 if [ "${1:-}" = --readme-only ]; then
-  echo "wrote docs/screenshots, docs/hero.png and docs/themes.png"
+  echo "wrote docs/screenshots, docs/hero.png, docs/themes.png and docs/gatekeeper.png"
   exit 0
 fi
 sips -z 680 1200 docs/hero.png --out website/img/og.png >/dev/null

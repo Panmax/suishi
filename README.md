@@ -91,13 +91,27 @@
 
 支持 **macOS 14 及以上**，Apple 芯片和 Intel Mac 使用同一个安装包。
 
-1. 从 [GitHub Releases](https://github.com/Panmax/suishi/releases/latest) 下载 `Suishi-x.y.z.dmg`，打开后把「岁时」拖到「应用程序」。
+1. 从 [GitHub Releases](https://github.com/Panmax/suishi/releases/latest) 下载 `Suishi-x.y.z.dmg`，打开后把「岁时」拖到「应用程序」；或者直接通过 **Homebrew Tap** 安装：
+
+```bash
+brew install --cask panmax/tap/suishi
+```
+
 2. 打开岁时，在菜单栏点日历图标。右键点图标可以打开设置或退出。
 3. 找不到图标时，按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd> 或用聚焦搜索「岁时」。在「设置」→「打开岁时」里，可以选择「仅图标」节省空间，或开启「同时在程序坞显示」。图标可见时，按住 ⌘ 可将它拖到菜单栏右侧。
 
 <img src="docs/dmg.png" width="560" alt="把安装窗口左侧的岁时拖到右侧的应用程序文件夹">
 
-> 岁时尚未使用 Apple Developer ID 签名，也未经过 Apple 公证。若 macOS 提示无法验证开发者，请先核对下载来源和发布页的 SHA-256 校验值，再参阅 [Apple 安全打开指南](https://support.apple.com/zh-cn/102445)。
+### 首次打开提示「未打开“岁时”」？
+
+岁时是个人开源免费作品，暂未使用付费的 Apple Developer ID 签名。首次安装后只需按下面两步放行一次，**之后日常打开和应用内自动更新都不会再拦截**：
+
+1. **第一步**：在弹出的「未打开“岁时”」窗口中点**「完成」**（不要点移到废纸篓）。
+2. **第二步**：打开**「系统设置」→「隐私与安全性」**，滑到底部「安全性」区域点**「仍要打开」**，输入 Mac 登录密码或用触控 ID 确认即可（macOS 14 用户也可直接在「应用程序」中按住 Control 点岁时选「打开」）。
+
+<img src="docs/gatekeeper.png" width="760" alt="首次打开岁时的两步放行指引：第一步在未打开岁时弹窗中点完成，第二步在系统设置隐私与安全性底部点仍要打开">
+
+> 发布页提供每次安装包的 SHA-256 校验值；更多说明可参阅 [Apple 官方安全打开指南](https://support.apple.com/zh-cn/102445)。
 
 已经安装过岁时？在「设置」中点「检查更新」即可。默认每天检查一次，后台下载，面板收起后安装。Sparkle 会验证更新源和更新包的签名。自动检查、自动安装和登录时自动打开都可以在设置里调整。要使用「登录时自动打开」，请从系统或个人的「应用程序」文件夹启动岁时。
 

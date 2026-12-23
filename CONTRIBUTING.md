@@ -40,6 +40,7 @@ bash Tests/run-reminders.sh    # 隔离的本机提醒测试，不会发送通�
 1. 在 `CHANGELOG.md` 写好 `## x.y.z — 日期` 一节，同步修改 `Info.plist` 的版本号
 2. 推送 `vx.y.z` 标签。Release 工作流会构建 universal 版本，打出 DMG / zip，用 Sparkle 私钥给 zip 和 `appcast.xml` 签名，并一起上传到 Release
 3. App 从 `releases/latest/download/appcast.xml` 读取更新，所以新 Release 发布后，已安装的岁时就会收到
+4. 同步 Homebrew Tap（[`Panmax/homebrew-tap`](https://github.com/Panmax/homebrew-tap)）：本机执行 `./scripts/update-homebrew-tap.sh` 可立即把 `Casks/suishi.rb` 更新到最新版本号与 DMG SHA-256；Tap 仓库自身的定时任务也会自动对齐最新 Release
 
 签名私钥在仓库 Secret `SPARKLE_ED_PRIVATE_KEY`（维护者钥匙串里也有一份，账户名 `suishi`），公钥写在 `Info.plist` 的 `SUPublicEDKey`。私钥一旦丢失，已安装的版本就无法再自动更新，请妥善备份。
 

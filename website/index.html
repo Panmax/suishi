@@ -98,14 +98,15 @@ h2{font-size:clamp(30px,4vw,40px);margin-bottom:12px}
 @media(max-width:560px){.grid{grid-template-columns:1fr}}
 
 .rule{background:var(--card);border-block:1px solid var(--line);transition:background .35s}
-.rule .wrap{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center}
+.rule .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px;align-items:center}
+.rule .wrap>*{min-width:0}
 .rule blockquote{margin:0;font-family:var(--serif);font-size:clamp(26px,3.4vw,36px);font-weight:900;line-height:1.5}
 .rule blockquote em{font-style:normal;color:var(--red)}
 .chips{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
 .chip{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--ink2);padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
 .chip b{font-family:var(--serif);color:var(--red)}
 .chip.work b{color:var(--ink)}
-@media(max-width:860px){.rule .wrap{grid-template-columns:1fr}}
+@media(max-width:860px){.rule .wrap{grid-template-columns:minmax(0,1fr)}}
 
 .gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
 .gallery figure{margin:0}
@@ -127,14 +128,59 @@ html:has(dialog[open]){overflow:hidden}
 #preview img{width:100%;aspect-ratio:1/2;cursor:zoom-out}
 #preview button{position:absolute;right:0;bottom:calc(100% + 6px);border:0;border-radius:50%;font:24px/1 var(--sans);width:36px;height:36px;background:var(--paper);color:var(--ink);cursor:pointer}
 
-.install{display:grid;grid-template-columns:1fr 1.1fr;gap:52px;align-items:center}
-.steps{list-style:none;padding:0;margin:0 0 28px;counter-reset:s}
-.steps li{counter-increment:s;position:relative;padding:0 0 20px 50px;color:var(--ink2)}
+.rule .wrap.install{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:52px;align-items:center}
+.install>*,.gk-grid>*{min-width:0}
+.steps{list-style:none;padding:0;margin:0 0 24px;counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding:0 0 18px 50px;color:var(--ink2)}
+.steps li:last-child{padding-bottom:0}
 .steps li::before{content:counter(s);position:absolute;left:0;top:-2px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-family:var(--serif);font-weight:900;color:var(--red);border:1.5px solid var(--red)}
 .steps li b{color:var(--ink);display:block}
-.install img{border-radius:14px}
+.install img.dmg-shot{border-radius:14px}
+.install-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.brew{margin-top:18px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--paper);max-width:440px}
+.brew-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--ink2);margin-bottom:6px}
+.brew-head span{font-weight:600}
+.copy-btn{border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:7px;padding:2px 9px;font:500 12px/1.5 var(--sans);cursor:pointer;transition:border-color .15s,color .15s}
+.copy-btn:hover{border-color:var(--red);color:var(--red)}
+.copy-btn[data-copied=true]{border-color:var(--green);color:var(--green)}
+.brew code{display:block;font:clamp(12px,3.3vw,13.5px)/1.55 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;color:var(--ink);overflow-x:auto;white-space:nowrap}
+.brew code .prompt{color:var(--mute);user-select:none;margin-right:6px}
 .note{font-size:13.5px;color:var(--ink2);border-left:2px solid var(--line);padding-left:14px}
-@media(max-width:860px){.install{grid-template-columns:1fr}}
+
+.rule .wrap.gk{display:block;margin-top:46px;padding-top:42px;border-top:1px solid var(--line)}
+.gk-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 20px;margin-bottom:8px}
+.gk-head h3{font-size:clamp(21px,2.5vw,26px)}
+.gk-badge{font-size:12.5px;font-weight:600;color:var(--green);background:color-mix(in srgb,var(--green) 13%,transparent);padding:3px 10px;border-radius:999px}
+.gk-sub{margin:0 0 22px;color:var(--ink2);font-size:14.5px;max-width:52em}
+.gk-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.gk-card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.gk-step{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:600;color:var(--ink)}
+.gk-step i{flex-shrink:0;white-space:nowrap;font-style:normal;font-family:var(--serif);font-weight:900;font-size:12.5px;color:#fff;background:var(--red);padding:2px 9px;border-radius:999px}
+.gk-mock{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:18px 16px;box-shadow:0 12px 28px -20px rgba(0,0,0,.35);flex:1;display:flex;flex-direction:column;justify-content:center}
+.mac-alert{max-width:296px;margin:0 auto;text-align:center}
+.mac-icon{position:relative;width:48px;height:48px;margin:0 auto 10px}
+.mac-icon img{width:48px;height:48px;border-radius:11px}
+.mac-warn{position:absolute;right:-5px;bottom:-3px;width:20px;height:20px;border-radius:50%;background:#F5A623;color:#fff;font:800 12px/20px var(--sans);text-align:center;box-shadow:0 2px 5px rgba(0,0,0,.25)}
+.mac-alert-title{font-weight:700;font-size:14.5px;color:var(--ink);margin-bottom:4px}
+.mac-alert-desc{font-size:12px;line-height:1.45;color:var(--ink2);margin-bottom:14px}
+.mac-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center}
+.mac-btn{font-size:12.5px;font-weight:500;padding:6px 10px;border-radius:7px;border:1px solid var(--line);background:color-mix(in srgb,var(--ink) 5%,transparent);color:var(--mute)}
+.mac-btn.hit{position:relative;background:var(--red);border-color:var(--red);color:#fff;font-weight:600;box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 22%,transparent)}
+.mac-win-bar{display:flex;align-items:center;gap:6px;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--ink2)}
+.mac-dots{display:flex;gap:5px;margin-right:6px}
+.mac-dots span{width:9px;height:9px;border-radius:50%;background:color-mix(in srgb,var(--ink) 20%,transparent)}
+.mac-dots span:nth-child(1){background:#ED6A5E}
+.mac-dots span:nth-child(2){background:#F4BF4F}
+.mac-dots span:nth-child(3){background:#61C554}
+.mac-sec-label{font-size:11.5px;font-weight:600;color:var(--mute);margin-bottom:7px}
+.mac-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;border-radius:9px;border:1px solid var(--line);background:var(--paper)}
+.mac-row-text{font-size:12.5px;line-height:1.45;color:var(--ink)}
+.mac-row-btn{flex-shrink:0;font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:7px;background:var(--red);color:#fff;box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 22%,transparent)}
+.mac-subhint{margin-top:9px;font-size:11.5px;color:var(--mute);display:flex;align-items:center;gap:6px}
+.gk-cap{margin:0;font-size:13.5px;color:var(--ink2)}
+.gk-foot{margin:16px 0 0;font-size:13px;color:var(--ink2)}
+#first-open{scroll-margin-top:75px}
+@media(max-width:860px){.rule .wrap.install,.gk-grid{grid-template-columns:minmax(0,1fr)}.brew{max-width:100%}}
 
 .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:0 36px}
 .keys div{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--line);font-size:14.5px;color:var(--ink2)}
@@ -223,20 +269,79 @@ footer .sp{margin-right:auto}
   </div>
 </div></section>
 
-<section id="install" class="rule"><div class="wrap install">
-  <div>
-    <div class="eyebrow">安装</div>
-    <h2>在 Mac 上安装岁时</h2>
-    <ol class="steps" style="margin-top:26px">
-      <li><b>下载 DMG</b>打开后把「岁时」拖到「应用程序」。</li>
-      <li><b>首次打开</b>在「应用程序」中打开岁时。如提示无法验证开发者，请先确认下载来源和文件完整性，再查看「系统设置」里的「隐私与安全性」。</li>
-      <li><b>开始使用</b>点菜单栏的日历图标，再点一次收起。也可以按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd>。</li>
-    </ol>
-    <a class="btn primary" id="dl2" href="https://github.com/Panmax/suishi/releases/latest">下载最新版</a>
-    <p class="note" style="margin-top:24px">岁时尚未使用 Apple Developer ID 签名，也未经过 Apple 公证。<a href="https://github.com/Panmax/suishi/releases/latest">发布页</a>提供 SHA-256 校验值。<a href="https://support.apple.com/zh-cn/102445">查看 Apple 的安全打开指南</a>。</p>
+<section id="install" class="rule">
+  <div class="wrap install">
+    <div>
+      <div class="eyebrow">安装</div>
+      <h2>在 Mac 上安装岁时</h2>
+      <ol class="steps" style="margin-top:26px">
+        <li><b>下载 DMG 或用 Homebrew 安装</b>打开 DMG 把「岁时」拖到「应用程序」，或在终端运行下方命令一键安装。</li>
+        <li><b>首次打开两步放行</b>首次打开若提示无法验证开发者，按下方图文在「隐私与安全性」里点一次「仍要打开」。</li>
+        <li><b>开始使用</b>点菜单栏的日历图标，再点一次收起。也可以在任何应用里按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd>。</li>
+      </ol>
+      <div class="install-actions">
+        <a class="btn primary" id="dl2" href="https://github.com/Panmax/suishi/releases/latest">下载最新版</a>
+        <a class="btn ghost" href="#first-open">首次打开指引</a>
+      </div>
+      <div class="brew" role="region" aria-label="Homebrew 安装命令">
+        <div class="brew-head">
+          <span>或通过 Homebrew Tap 安装</span>
+          <button type="button" class="copy-btn" data-copy="brew install --cask panmax/tap/suishi">复制命令</button>
+        </div>
+        <code><span class="prompt">$</span>brew install --cask panmax/tap/suishi</code>
+      </div>
+    </div>
+    <img class="dmg-shot" loading="lazy" src="img/dmg.webp" width="1280" height="710" alt="将左侧的岁时图标拖到右侧的应用程序文件夹">
   </div>
-  <img loading="lazy" src="img/dmg.webp" width="1280" height="710" alt="将左侧的岁时图标拖到右侧的应用程序文件夹">
-</div></section>
+
+  <div class="wrap gk" id="first-open">
+    <div class="gk-head">
+      <h3>首次打开提示「未打开“岁时”」？两步放行</h3>
+      <span class="gk-badge">仅首次需要 · 后续自动更新不再提示</span>
+    </div>
+    <p class="gk-sub">岁时是个人开源免费作品，暂未使用付费的 Apple Developer ID 签名。首次从浏览器下载或通过 Homebrew 安装后，按下面两步确认一次即可：</p>
+    <div class="gk-grid">
+      <div class="gk-card">
+        <div class="gk-step"><i>第一步</i>在系统提示框中点「完成」</div>
+        <div class="gk-mock" aria-hidden="true">
+          <div class="mac-alert">
+            <div class="mac-icon">
+              <img loading="lazy" src="img/icon.png" width="48" height="48" alt="">
+              <span class="mac-warn">!</span>
+            </div>
+            <div class="mac-alert-title">未打开“岁时”</div>
+            <div class="mac-alert-desc">Apple 无法验证“岁时”是否包含可能危害 Mac 安全或泄漏隐私的恶意软件。</div>
+            <div class="mac-btns">
+              <span class="mac-btn">移到废纸篓</span>
+              <span class="mac-btn hit">完成</span>
+            </div>
+          </div>
+        </div>
+        <p class="gk-cap">首次在「应用程序」里打开岁时会弹出此窗口。请点右侧<b>「完成」</b>（不要点移到废纸篓）。</p>
+      </div>
+
+      <div class="gk-card">
+        <div class="gk-step"><i>第二步</i>系统设置 › 隐私与安全性 › 点「仍要打开」</div>
+        <div class="gk-mock" aria-hidden="true">
+          <div>
+            <div class="mac-win-bar">
+              <span class="mac-dots"><span></span><span></span><span></span></span>
+              <span>系统设置</span><span style="color:var(--mute)">›</span><b style="color:var(--ink)">隐私与安全性</b>
+            </div>
+            <div class="mac-sec-label">安全性</div>
+            <div class="mac-row">
+              <span class="mac-row-text">已阻止使用“岁时”，因为来自身份不明的开发者。</span>
+              <span class="mac-row-btn">仍要打开</span>
+            </div>
+            <div class="mac-subhint">🔒 输入 Mac 登录密码或按触控 ID 确认，再点「仍要打开」即完成</div>
+          </div>
+        </div>
+        <p class="gk-cap">打开<b>「系统设置」→「隐私与安全性」</b>，滑到底部「安全性」区域点<b>「仍要打开」</b>。macOS 14 用户也可直接在「应用程序」中按住 <kbd>⌃</kbd> 点岁时选「打开」。</p>
+      </div>
+    </div>
+    <p class="gk-foot"><a href="https://github.com/Panmax/suishi/releases/latest">GitHub 发布页</a>提供每次安装包的 SHA-256 校验值；更多说明可参阅 <a href="https://support.apple.com/zh-cn/102445">Apple 官方安全打开指南</a>。</p>
+  </div>
+</section>
 
 <section><div class="wrap">
   <div class="eyebrow">快捷键</div>
@@ -330,6 +435,19 @@ fetch('https://api.github.com/repos/Panmax/suishi/releases/latest').then(r=>r.ok
   for(const id of['dl','dl2'])document.getElementById(id).href=a.browser_download_url;
   document.getElementById('dl-text').textContent='免费下载 '+j.tag_name;
 }).catch(()=>{});
+
+for (const btn of document.querySelectorAll('.copy-btn[data-copy]')) {
+  let timer;
+  btn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(btn.dataset.copy);
+      btn.textContent = '已复制 ✓';
+      btn.dataset.copied = 'true';
+      clearTimeout(timer);
+      timer = setTimeout(() => { btn.textContent = '复制命令'; delete btn.dataset.copied; }, 1800);
+    } catch {}
+  });
+}
 </script>
 </body>
 </html>

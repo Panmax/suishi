@@ -42,6 +42,14 @@ test('官网说明翻月等高、待办与提醒，并提供对应的实机截�
   for (const [, link, image] of shots) assert.equal(link, image);
 });
 
+test('官网提供 Homebrew Tap 一键安装命令与首次打开两步图文指引', () => {
+  assert.match(html, /brew install --cask panmax\/tap\/suishi/);
+  assert.match(html, /data-copy="brew install --cask panmax\/tap\/suishi"/);
+  const gk = html.slice(html.indexOf('id="first-open"'), html.indexOf('</section>', html.indexOf('id="first-open"')));
+  assert.ok(gk.includes('未打开“岁时”') && gk.includes('完成'));
+  assert.ok(gk.includes('隐私与安全性') && gk.includes('仍要打开'));
+});
+
 test('所有预览都有图片，包括各主题的深浅色和无脚本时的原图链接', () => {
   const paths = new Set([...html.matchAll(/(?:src|href)="(img\/[^"]+)"/g)].map(m => m[1]));
   const themes = [...html.matchAll(/\{id:'([a-z]+)',name:/g)];
