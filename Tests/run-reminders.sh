@@ -10,5 +10,5 @@ plutil -replace CFBundleIdentifier -string "local.tests.suishi.offline" "$APP/In
 cp Resources/lunar.min.js Resources/shim.js data/holidays.json "$APP/Resources/"
 SPARKLE="$(./scripts/fetch-sparkle.sh)"
 swiftc -swift-version 5 -DREMINDER_TESTS -target "$(uname -m)-apple-macos14.0" -F "$SPARKLE" -framework Sparkle \
-  -Xlinker -rpath -Xlinker "$SPARKLE" Sources/*.swift Tests/ReminderTests.swift Tests/AnniversaryTests.swift Tests/ChecklistTests.swift -o "$APP/MacOS/Suishi"
+  -Xlinker -rpath -Xlinker "$SPARKLE" Sources/*.swift Tests/ReminderTests.swift Tests/AnniversaryTests.swift Tests/ChecklistTests.swift Tests/KeyboardTests.swift -o "$APP/MacOS/Suishi"
 "$APP/MacOS/Suishi" "$DIR"

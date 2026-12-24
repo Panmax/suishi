@@ -11,6 +11,33 @@ extension View {
     }
 }
 
+/// macOS ignores the colour of a TextField prompt and draws it at 1.8:1, so draw our own.
+/// `text` stays empty until an input method commits: watch the field editor to clear the way for pinyin.
+struct PaperPrompt: ViewModifier {
+    let prompt: String, text: String
+    @State private var composing = false
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .leading) {
+            if text.isEmpty && !composing {
+                Text(prompt).foregroundStyle(T.mute).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSText.didChangeNotification)) { note in
+            if let field = note.object as? NSTextView, field.isFieldEditor { composing = field.hasMarkedText() }
+        }
+    }
+}
+
+/// A scrolling page fades out at the bottom instead of being cut mid-line.
+struct SoftBottom: ViewModifier {
+    func body(content: Content) -> some View {
+        content.mask(VStack(spacing: 0) {
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
+        })
+    }
+}
+
 struct PaperLine: View {
     var body: some View { Rectangle().fill(T.line).frame(height: 0.75) }
 }
@@ -27,7 +54,14 @@ struct SectionTitle: View {
     }
 }
 
-struct SealButton: ButtonStyle {
+struct SealButton: PrimitiveButtonStyle {
+    func makeBody(configuration c: Configuration) -> some View {
+        Button(c).buttonStyle(SealLook())
+            .keyTarget(radius: 10) { _ in c.trigger() }
+    }
+}
+
+private struct SealLook: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 13, weight: .semibold)).fixedSize()
@@ -59,6 +93,7 @@ struct PaperSegments<Value: Hashable>: View {
                 }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
             }
         }.padding(2).background(RoundedRectangle(cornerRadius: 9).fill(T.work))
+            .keyChoices(options.map(\.0), selection: selection) { selection = $0 }
     }
 }
 
@@ -105,6 +140,7 @@ struct ChoiceRow<Value: Hashable>: View {
                 Text(value).foregroundStyle(T.ink2)
             }.accessibilityElement(children: .combine)
         }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .keyMenu(options, selection: $selection, outset: CGSize(width: 6, height: -3))
             .accessibilityLabel(title).accessibilityValue(value)
     }
 }

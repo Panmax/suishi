@@ -47,7 +47,8 @@ struct AnniversaryAdjustment: View {
                 .background(RoundedRectangle(cornerRadius: 16).fill(T.paper)
                     .shadow(color: .black.opacity(0.12), radius: 18, y: 6))
                 .padding(13)
-        }.accessibilityAddTraits(.isModal).onAppear { editing = true }
+                .onReturn(perform: apply)
+        }.accessibilityAddTraits(.isModal).onAppear { DispatchQueue.main.async { editing = true } }
     }
 
     private var valid: Bool {
@@ -77,20 +78,26 @@ struct AnniversaryAdjustment: View {
                     year = $0
                     pending.start.y = Int($0) ?? 0
                 })).textFieldStyle(.plain).multilineTextAlignment(.center).frame(width: 57)
-                    .padding(.vertical, 7).paperCard().focused($editing).onSubmit(apply)
+                    .padding(.vertical, 7).paperCard().focused($editing)
                 Text("年")
                 Picker("月", selection: $pending.start.m) {
                     if length == 0 { Text("选月").tag(pending.start.m) }
                     ForEach(months.map(\.number), id: \.self) { number in
                         Text(lunar ? CivilMonths.monthText(number) : "\(number)月").tag(number)
                     }
-                }.labelsHidden().disabled(months.isEmpty)
+                }.labelsHidden()
+                    .keyMenu(months.map { ($0.number, lunar ? CivilMonths.monthText($0.number) : "\($0.number)月") },
+                             selection: $pending.start.m, radius: 6)
+                    .disabled(months.isEmpty)
                 Picker("日", selection: $pending.start.d) {
                     if pending.start.d > length { Text("选日").tag(pending.start.d) }
                     ForEach(0..<length, id: \.self) { i in
                         Text(lunar ? CivilMonths.dayNames[i] : "\(i + 1)日").tag(i + 1)
                     }
-                }.labelsHidden().disabled(length == 0)
+                }.labelsHidden()
+                    .keyMenu((0..<length).map { ($0 + 1, lunar ? CivilMonths.dayNames[$0] : "\($0 + 1)日") },
+                             selection: $pending.start.d, radius: 6)
+                    .disabled(length == 0)
             }
             Text(valid ? pending.conversion : "请选有效日期，对应公历须在 1901 至 2099 年间。")
                 .font(.system(size: 12)).foregroundStyle(valid ? T.ink2 : T.red)
@@ -106,7 +113,7 @@ struct AnniversaryAdjustment: View {
                 HStack {
                     Text("每")
                     TextField("间隔", text: $interval).textFieldStyle(.plain).multilineTextAlignment(.center)
-                        .frame(width: 50).padding(.vertical, 7).paperCard().focused($editing).onSubmit(apply)
+                        .frame(width: 50).padding(.vertical, 7).paperCard().focused($editing)
                     Text(pending.unit == .month ? "个月" : (pending.unit == .year ? "年" : "周"))
                     Spacer()
                     Stepper("间隔", value: Binding(get: { min(99, max(1, Int(interval) ?? 1)) }, set: { interval = String($0) }),

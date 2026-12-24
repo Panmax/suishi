@@ -40,6 +40,8 @@ struct AnniversaryEditor: View {
     @ObservedObject var draft: AnniversaryDraft
     @ObservedObject var reminders: Reminders
     @FocusState var focus: Bool
+    @State private var returned: (from: AnniversaryDraft.Adjustment?, count: Int) = (nil, 0)
+    private func refocus(_ f: AnniversaryDraft.Adjustment) -> Int { returned.from == f ? returned.count : 0 }
     private var r: Anniversary { draft.rule }
     private var compact: Bool { model.shownH < 690 }
     private var rowHeight: CGFloat { compact ? 34 : 46 }
@@ -54,7 +56,7 @@ struct AnniversaryEditor: View {
                     Text(r.conversion).font(.system(size: 11)).foregroundStyle(T.ink2)
                 }
             }
-        }.buttonStyle(.plain).hoverBG().accessibilityLabel(dateTitle)
+        }.buttonStyle(PaperButtonStyle(outset: CGSize(width: 6, height: -3), refocus: refocus(.date), keys: [.space])).hoverBG().accessibilityLabel(dateTitle)
             .accessibilityValue((r.lunar ? "农历\(r.start.y)年" + r.start.lunarText : r.start.displayDate) + "，" + r.conversion)
     }
 
@@ -72,7 +74,7 @@ struct AnniversaryEditor: View {
                 FormRow(title: "重复", symbol: "repeat", height: rowHeight, disclosure: true) {
                     Text(r.frequency).foregroundStyle(T.ink2)
                 }
-            }.buttonStyle(.plain).hoverBG().accessibilityLabel("重复").accessibilityValue(r.frequency)
+            }.buttonStyle(PaperButtonStyle(outset: CGSize(width: 6, height: -3), refocus: refocus(.period), keys: [.space])).hoverBG().accessibilityLabel("重复").accessibilityValue(r.frequency)
             if r.unit == .year && r.lunar && r.start.m < 0 {
                 PaperLine()
                 ChoiceRow(title: "无对应闰月", height: rowHeight,
@@ -152,6 +154,13 @@ struct AnniversaryEditor: View {
         }
     }
 
+    private var changed: Bool { draft.original.map { !model.anniversaries.entries.contains($0) } ?? false }
+
+    private func submit() {
+        guard draft.adjustment == nil, draft.confirmation == nil, r.valid else { return }
+        save(changed ? nil : draft.original)
+    }
+
     private func save(_ replacement: AnniversaryEntry?) {
         var rule = r
         rule.name = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -167,7 +176,7 @@ struct AnniversaryEditor: View {
                 Text(prompt == .remove ? "删除这条规则的所有日期和提醒？每天的记录会保留。" : "放弃本次修改？")
                     .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    TextButton(title: "继续编辑", color: T.ink) { draft.confirmation = nil }
+                    TextButton(title: "继续编辑", color: T.ink, start: true) { draft.confirmation = nil }.padding(.leading, -7)
                     Spacer()
                     TextButton(title: prompt == .remove ? "确认删除" : "放弃修改", color: T.red) {
                         if prompt == .remove, let item = draft.original {
@@ -179,17 +188,16 @@ struct AnniversaryEditor: View {
                 }
             }
         } else {
-            let changed = draft.original.map { !model.anniversaries.entries.contains($0) } ?? false
             if changed {
                 Text("此项已在其他地方更改，可另存一份。").font(.system(size: 11)).foregroundStyle(T.red)
             }
             HStack {
                 if draft.original != nil && !changed {
-                    TextButton(title: "删除纪念日", color: T.red) { draft.confirmation = .remove }
+                    TextButton(title: "删除纪念日", color: T.red) { draft.confirmation = .remove }.padding(.leading, -7)
                 }
                 Spacer()
                 TextButton(title: "取消", color: T.ink2) { model.closeOverlay() }
-                Button(changed ? "另存一份" : "保存") { save(changed ? nil : draft.original) }
+                Button(changed ? "另存一份" : "保存") { submit() }
                     .buttonStyle(SealButton()).disabled(!r.valid)
             }
         }
@@ -200,8 +208,11 @@ struct AnniversaryEditor: View {
             OverlayHeader(model: model)
             form
         }
+            .onReturn(perform: submit)
             .padding(16)
             .disabled(draft.adjustment != nil)
+            // Otherwise focus falls to the name field with everything selected, and typing would replace it.
+            .onChange(of: draft.adjustment) { old, new in if new == nil { returned = (old, returned.count + 1) } }
             .accessibilityHidden(draft.adjustment != nil)
             .overlay {
                 if let field = draft.adjustment {
@@ -214,7 +225,8 @@ struct AnniversaryEditor: View {
         ScrollView {
             VStack(alignment: .leading, spacing: compact ? 7 : 14) {
                 HStack(alignment: .bottom, spacing: 2) {
-                    TextField("纪念日名称", text: $draft.rule.name, prompt: Text("纪念日名称").foregroundColor(T.ink2.opacity(0.76)))
+                    TextField("纪念日名称", text: $draft.rule.name, prompt: Text(""))
+                        .modifier(PaperPrompt(prompt: "纪念日名称", text: draft.rule.name))
                         .font(T.serif(compact ? 20 : 22, .regular)).textFieldStyle(.plain).focused($focus)
                         .padding(.bottom, 6)
                         .overlay(alignment: .bottom) { PaperLine() }
@@ -225,8 +237,10 @@ struct AnniversaryEditor: View {
                               selection: $draft.rule.kind, height: compact ? 26 : 32)
                 rules
                 preview
-            }.padding(.horizontal, 1).padding(.bottom, 6)
-        }.scrollIndicators(.never).onAppear { if draft.original == nil { focus = true } }
+            }.padding(.horizontal, 1).padding(.bottom, 20)
+        }.scrollIndicators(.never).modifier(SoftBottom())
+            // A turn later: set while the page is being inserted, the focus request is dropped.
+            .onAppear { if draft.original == nil { DispatchQueue.main.async { focus = true } } }
         if let error = draft.error {
             Text(error).font(.system(size: 11)).foregroundStyle(T.red)
             if !model.anniversaries.available {
@@ -299,7 +313,7 @@ struct AnniversaryList: View {
                     TextButton(title: "提醒设置", color: T.red) {
                         model.reminderSettings = true
                         model.overlay = .settings
-                    }
+                    }.padding(.trailing, -7)
                 }.font(.system(size: 11)).foregroundStyle(T.ink2).padding(.bottom, 10)
             }
             ScrollView {
@@ -317,8 +331,8 @@ struct AnniversaryList: View {
                         if entry.id == firstPast { SectionTitle(title: "没有后续日期") }
                         itemRow(entry, hit, conflict: (groups[entry.event]?.count ?? 0) > 1)
                     }
-                }
-            }.scrollIndicators(.never)
+                }.padding(.bottom, 20)
+            }.scrollIndicators(.never).modifier(SoftBottom())
             VStack(alignment: .leading, spacing: 8) {
                 if rows.isEmpty {
                     Text("导入仅支持岁时导出的纪念日备份（.json）")
@@ -327,6 +341,7 @@ struct AnniversaryList: View {
                 }
                 HStack {
                     TextButton(title: "导入", color: T.ink2) { AppDelegate.shared?.backup(.anniversaries, export: false) }
+                        .padding(.leading, -7)
                         .help(AppDelegate.Backup.anniversaries.instructions)
                     TextButton(title: "导出", color: T.ink2) { AppDelegate.shared?.backup(.anniversaries, export: true) }
                         .disabled(rows.isEmpty)
@@ -354,7 +369,7 @@ struct AnniversaryList: View {
                         Text("有不同版本，已分别保留").foregroundStyle(T.red).font(.caption)
                     }
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(.paper)
             IconButton(system: "pencil") { model.editAnniversary(entry) }
                 .accessibilityLabel("编辑" + entry.rule.name)
         }.padding(12).paperCard()
@@ -386,7 +401,7 @@ struct DayAnniversaries: View {
                 }.font(.system(size: 12)).foregroundStyle(T.red)
                     .padding(.horizontal, 9).padding(.vertical, 6)
                     .background(RoundedRectangle(cornerRadius: 8).fill(T.redSoft))
-            }.buttonStyle(.plain).padding(.top, 7).help(entry.rule.description)
+            }.buttonStyle(.paper).padding(.top, 7).help(entry.rule.description)
         }
     }
 }

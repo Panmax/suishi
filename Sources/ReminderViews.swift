@@ -46,16 +46,17 @@ struct ReminderButton: View {
             Label(text, systemImage: icon).labelStyle(.titleAndIcon)
                 .font(.system(size: 11)).monospacedDigit().fixedSize()
                 .foregroundStyle(quiet ? T.ink2 : T.red)
-                .padding(.horizontal, 6).frame(height: 19)
+                .padding(.horizontal, 6).frame(height: 23)
                 .background(RoundedRectangle(cornerRadius: 6).fill(quiet ? T.work : T.redSoft))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.paper)
     }
 }
 
 struct ReminderSettings: View {
     @ObservedObject var reminders: Reminders
     var unavailable: Bool
+    var start = false
     static let anchor = "reminder-settings"
 
     private var time: Binding<Date> {
@@ -83,7 +84,7 @@ struct ReminderSettings: View {
                 }
                 Toggle("备忘当天提醒", isOn: Binding(get: { reminders.active }, set: {
                     if $0 { reminders.enable() } else { reminders.disable() }
-                })).toggleStyle(SealToggle())
+                })).toggleStyle(SealToggle(start: start))
                     .disabled(reminders.asking || (reminders.enabled && reminders.permission == .denied))
             }
             if reminders.asking {
@@ -134,7 +135,7 @@ struct ReminderSettings: View {
                 hint("每天 \(reminders.time)，\(reminders.showsText ? "显示原文首行" : "只显示日期")。仅有已完成待办或颜色标记时不提醒。")
             }
             if let issue = reminders.issue {
-                TextButton(title: issue + " · 重试", color: T.red, size: 11) { reminders.retry() }
+                TextButton(title: issue + " · 重试", color: T.red, size: 11) { reminders.retry() }.padding(.leading, -7)
             }
         }.padding(.vertical, 9)
     }

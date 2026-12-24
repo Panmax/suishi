@@ -274,6 +274,9 @@ import ServiceManagement
 
         ChecklistTests.run(check: check)
         ChecklistTests.compactPanel(device("compact-panel", TestCenter()), check: check)
+        AppModel.dataDirOverride = root.appendingPathComponent("keyboard")
+        KeyboardTests.run(check: check)
+        KeyboardTests.contrast(check: check)
         let taskCenter = TestCenter(), taskDevice = device("checklist", taskCenter)
         let taskAlerts = taskDevice.reminders
         taskAlerts.enable(); wait(taskAlerts)

@@ -31,9 +31,21 @@ import SwiftUI
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let field = editor(host)
         check(model.note(model.selected)?.t == text + "\n- [ ] ", "未在编辑时快捷键在末尾追加一项")
-        check((field?.visibleRect.height ?? 0) >= 125, "紧凑面板新增待办后，光标和整块记录区可见")
+        /// The whole box, not a part of it: the card must never clip or scroll the note away.
+        func boxInView() -> Bool {
+            guard let box = editor(host)?.enclosingScrollView else { return false }
+            return box.bounds.height >= 58 && box.visibleRect.height >= box.bounds.height - 0.5 && box.enclosingScrollView == nil
+        }
+        func caretInView() -> Bool {
+            guard let e = editor(host), let box = e.enclosingScrollView, let lm = e.layoutManager, let tc = e.textContainer else { return false }
+            let length = (e.string as NSString).length
+            let glyphs = lm.glyphRange(forCharacterRange: NSRange(location: max(0, length - 1), length: 1), actualCharacterRange: nil)
+            let line = lm.boundingRect(forGlyphRange: glyphs, in: tc).offsetBy(dx: 0, dy: e.textContainerOrigin.y)
+            return box.contentView.bounds.minY <= line.minY + 1 && box.contentView.bounds.maxY >= line.maxY - 1
+        }
+        check(boxInView() && caretInView(), "紧凑面板新增待办后，光标和整块记录区可见")
 
-        // Decision 3A: PANEL_MIN.height == 620 & select + Return scrolls to editor reliably
+        // PANEL_MIN.height == 620: the note box is in full view before any key is pressed
         model.resizePanel(to: CGSize(width: 300, height: 500))
         check(model.panelW == 330 && model.panelH == 620, "最小尺寸限制为 330x620，保证记录区入口不消失")
         host.frame = NSRect(origin: .zero, size: CGSize(width: 330, height: 620))
@@ -42,15 +54,14 @@ import SwiftUI
         model.setNote(nextDay, text: (1...6).map { "- [ ] 明天第\($0)项" }.joined(separator: "\n"))
         model.select(nextDay)
         host.layoutSubtreeIfNeeded()
-        // Before scrolling DetailCard down, all 6 items inside the 126pt inner note box must already have checkbox buttons.
+        // Every row in view needs its circle at once; rows further down get theirs as the note scrolls.
         // SwiftUI may apply the new day after layoutSubtreeIfNeeded returns (about 50 ms on the macOS 15 CI runner).
         func buttonCount() -> Int { editor(host)?.subviews.filter { $0 is NSButton }.count ?? 0 }
         func editorState() -> String {
             guard let e = editor(host) else { return "找不到编辑器" }
             let clip = e.enclosingScrollView?.contentView.bounds ?? .zero
-            let outer = e.enclosingScrollView?.enclosingScrollView?.contentView.bounds.minY
             return "圆圈 \(buttonCount())，日期 \(e.currentLoadedDay?.key ?? "无")，待办 \(Checklist(e.string).tasks.count)，"
-                + "可见区 y=\(clip.minY) h=\(clip.height)，外层可见高 \(e.visibleRect.height)，外层滚动 y=\(outer.map { "\($0)" } ?? "无")，"
+                + "可见区 y=\(clip.minY) h=\(clip.height)，整框可见 \(boxInView())，"
                 + "聚焦 \(panel.firstResponder === e)，待排版 \(e.needsLayout)"
         }
         /// Waits up to 1 s for a slow machine, and logs the state before and after so a CI failure explains itself.
@@ -62,23 +73,27 @@ import SwiftUI
             let waited = Int(Date().timeIntervalSince(started) * 1000)
             print("INFO \(label)：起初 [\(atOnce)]；等待 \(waited) ms 后 [\(editorState())]；\(ProcessInfo.processInfo.operatingSystemVersionString)")
         }
-        settle("切日后勾选圆圈") { buttonCount() == 6 }
-        check(buttonCount() == 6, "外层详情卡未滚到底部时，记录框内全部可见行仍完整挂载勾选圆圈（实际 \(buttonCount())）")
+        func rowsInView() -> Int { Int(((editor(host)?.enclosingScrollView?.bounds.height ?? 0) - 7) / 22 + 0.999) }
+        settle("切日后勾选圆圈") { buttonCount() >= rowsInView() && editor(host)?.currentLoadedDay == nextDay }
+        check(rowsInView() >= 3 && buttonCount() >= rowsInView(), "记录框内每个可见行都有勾选圆圈（\(rowsInView()) 行，圆圈 \(buttonCount())）")
+        check(boxInView(), "最小面板未按任何键时，整块记录框已在视野内")
         model.focusTick += 1
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         func revealed() -> Bool {
             guard let e = editor(host) else { return false }
-            return e.visibleRect.height >= 125 && panel.firstResponder === e
+            return boxInView() && caretInView() && panel.firstResponder === e
         }
         settle("切日后按回车 0.3 秒", until: revealed)
         let reusedField = editor(host)
         check(reusedField === field, "切换选中日期复用同一编辑器视图，不销毁重建")
         check(revealed(),
-              "最小高度面板切日后按回车稳定滚出完整记录框并聚焦")
+              "最小高度面板切日后按回车直接聚焦，光标行可见")
 
         // H2.2: Clicking checkbox when NOT editing keeps non-editing focus (Esc stays free) while Cmd+Z undoes
         panel.makeFirstResponder(nil)
         check(!(panel.firstResponder is NSTextView), "测试前处于非编辑态")
+        reusedField?.scroll(.zero)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         let btn = reusedField?.subviews.compactMap { $0 as? NSButton }.sorted { $0.tag < $1.tag }.first
         btn?.performClick(nil)
         check(model.note(nextDay)?.t.hasPrefix("- [x] 明天第1项") == true && !(panel.firstResponder is NSTextView),

@@ -79,6 +79,7 @@ final class AppModel: ObservableObject {
     func closeOverlay() {
         if let draft = anniversaryDraft {
             if draft.adjustment != nil { draft.adjustment = nil; return }
+            if draft.confirmation != nil { draft.confirmation = nil; return }     // Esc answers「继续编辑」
             if draft.dirty { draft.confirmation = .discard; return }
             finishEditing()
         } else { overlay = .none }
@@ -333,8 +334,10 @@ final class AppModel: ObservableObject {
     private var savedData: Data?     // last known good bytes, nil for a new store
     @Published var focusTick = 0
     let toggleChecklist = PassthroughSubject<Void, Never>()
+    let checkLine = PassthroughSubject<Void, Never>()
+    let focusSearch = PassthroughSubject<Void, Never>()
+    var popoverOpen = false      // its own keys (Esc, arrows, Return) must not reach the calendar behind it
     let undoChecklist = PassthroughSubject<Bool, Never>()
-    let revealEditor = PassthroughSubject<Void, Never>()
     @Published var holidayStatus = ""
     @Published var holidayIssue: String?
     @Published var holidaySyncing = false
@@ -539,7 +542,11 @@ final class AppModel: ObservableObject {
     }
     func dismissWelcome() { guard welcome else { return }; welcome = false; ud.set(true, forKey: "welcomed") }
     func savePanelSize() { ud.set(Double(panelW), forKey: "panelW"); ud.set(Double(panelH), forKey: "panelH") }
-    func move(days n: Int) { select(selected.adding(days: n)) }
+    /// After turning to another month, the first step lands on the visible page instead of jumping back.
+    func move(days n: Int) {
+        if selected.y == viewY && selected.m == viewM { select(selected.adding(days: n)) }
+        else { select(YMD(viewY, viewM, min(selected.d, YMD.daysIn(viewY, viewM)))) }
+    }
     func jump(to d: YMD) { overlay = .none; select(d) }
     func goToday() { refreshDay(); select(today) }
     var isAtToday: Bool { viewY == today.y && viewM == today.m && selected == today && rangeEnd == nil }

@@ -144,6 +144,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                 self.panel.setFrame(NSRect(x: f.minX, y: f.maxY - h, width: self.model.shownW, height: h), display: true)
                 self.panel.invalidateShadow()
             }.store(in: &bag)
+        // Back on the calendar, arrows and Return belong to it again.
+        model.$overlay.removeDuplicates().dropFirst().filter { $0 == .none }.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self, self.model.overlay == .none, !(self.panel.firstResponder is ChecklistTextView) else { return }
+            KeyFocus.shared.show(false)
+            self.panel.makeFirstResponder(nil)
+        }.store(in: &bag)
         model.$selected.removeDuplicates().dropFirst().sink { [weak self] _ in
             guard let self, let panel = self.panel else { return }
             if let editor = panel.firstResponder as? ChecklistTextView {
@@ -367,6 +373,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     func hidePanel() {
         guard panel.isVisible, !hiding else { return }
         dlog("hide \(Thread.callStackSymbols.prefix(4).joined(separator: " | "))")
+        // Half-typed pinyin counts as written: closing the panel must not drop it.
+        if let editor = panel.firstResponder as? ChecklistTextView { editor.commitComposition() }
         let wasOK = model.localIssue == nil
         if !model.writeNotes() && wasOK { return }   // leave the first save error visible
         hiding = true
@@ -383,6 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             guard let self, self.hiding, self.hideGen == gen else { return }    // reopened (or hidden again) meanwhile
             self.hiding = false
             self.panel.orderOut(nil)
+            KeyFocus.shared.show(false)
             self.model.panelDidHide()
             self.panel.alphaValue = 1
             self.panel.ignoresMouseEvents = false
@@ -431,6 +440,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             guard let self, self.panel.isVisible, e.window === self.panel || e.window == nil else { return e }
             return self.handleKey(e) ? nil : e
         }
+        NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { e in
+            KeyFocus.shared.show(false)
+            return e
+        }
     }
 
     func handleKey(_ e: NSEvent) -> Bool {
@@ -443,6 +456,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             if flags.intersection([.shift, .option, .control]) == .shift, Int(e.keyCode) == kVK_ANSI_L,
                model.overlay == .none, model.rangeEnd == nil, model.notesAvailable {
                 model.toggleChecklist.send()
+                return true
+            }
+            // Same pair as Notes: ⇧⌘L makes a checklist, ⇧⌘U checks the line.
+            if flags.intersection([.shift, .option, .control]) == .shift, Int(e.keyCode) == kVK_ANSI_U,
+               model.overlay == .none, model.rangeEnd == nil, model.notesAvailable {
+                model.checkLine.send()
                 return true
             }
             if Int(e.keyCode) == kVK_ANSI_Z, flags.intersection([.option, .control]).isEmpty {
@@ -463,31 +482,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                 ]
                 if let sel = edit[ch] { return NSApp.sendAction(sel, to: nil, from: self) }
             }
-            if e.charactersIgnoringModifiers == "w" { hidePanel(); return true }
-            if e.charactersIgnoringModifiers == "," { if model.anniversaryDraft == nil { model.overlay = .settings }; return true }
-            if e.charactersIgnoringModifiers == "q" { NSApp.terminate(nil); return true }
+            // Lowercased because Caps Lock, the usual 中 / 英 switch, may be on.
+            let ch = e.charactersIgnoringModifiers?.lowercased() ?? ""
+            switch (ch, flags.intersection([.shift, .option, .control])) {
+            case ("w", []): hidePanel()
+            case ("q", []): NSApp.terminate(nil)
+            case (",", []): open(.settings)
+            case ("f", []): if model.notesAvailable { open(.notes); model.focusSearch.send() }
+            case ("t", .shift): open(.picker)
+            // As in Calendar: ←→ day, ↑↓ week, ⌘←→ month. In text ⌘←→ still moves the caret.
+            case (_, []) where [kVK_LeftArrow, kVK_RightArrow].contains(Int(e.keyCode)):
+                guard !editing, model.overlay == .none, !model.popoverOpen else { return false }
+                model.go(months: Int(e.keyCode) == kVK_LeftArrow ? -1 : 1)
+                KeyFocus.shared.show(false)
+            case ("n", []): if model.anniversaries.available, model.anniversaryDraft == nil { model.editAnniversary() }
+            default: return false
+            }
+            return true
+        }
+        if model.popoverOpen {
+            if Int(e.keyCode) == kVK_Tab { KeyFocus.shared.show(true) }
             return false
         }
+        if Int(e.keyCode) == kVK_Tab, !(panel.firstResponder is ChecklistTextView) {
+            // Focus SwiftUI gave the first control is hidden until now: show it before moving past it.
+            let hidden = !KeyFocus.shared.visible && !KeyFocus.native && !editing && panel.firstResponder !== panel
+            KeyFocus.shared.show(true)
+            return hidden
+        }
         if Int(e.keyCode) == kVK_Escape {
-            if editing { panel.makeFirstResponder(nil); return true }
-            if model.overlay != .none { model.closeOverlay(); return true }
+            if model.overlay == .none {
+                if editing { panel.makeFirstResponder(nil); return true }
+            } else {
+                // One Esc leaves a page. Only a search with text in it is cleared first, as in any search field.
+                if model.overlay == .notes, let field = panel.firstResponder as? NSTextView, !field.string.isEmpty {
+                    field.selectAll(nil)
+                    field.deleteBackward(nil)
+                    return true
+                }
+                model.closeOverlay()
+                if model.anniversaryDraft?.confirmation != nil { KeyFocus.shared.show(true) }
+                return true
+            }
             if model.rangeEnd != nil { model.finishRange(); return true }
             hidePanel(); return true
         }
         if editing || model.overlay != .none { return false }
+        let onControl = KeyFocus.shared.visible && panel.firstResponder !== panel
+        if onControl, [kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(e.keyCode)) { return false }
         switch Int(e.keyCode) {
         case kVK_LeftArrow:
-            if flags.contains(.shift) { model.go(years: -1) } else if flags.contains(.option) { model.move(days: -1) } else { model.go(months: -1) }
+            if flags.contains(.shift) { model.go(years: -1) } else { model.move(days: -1) }
         case kVK_RightArrow:
-            if flags.contains(.shift) { model.go(years: 1) } else if flags.contains(.option) { model.move(days: 1) } else { model.go(months: 1) }
+            if flags.contains(.shift) { model.go(years: 1) } else { model.move(days: 1) }
         case kVK_UpArrow: model.move(days: -7)
         case kVK_DownArrow: model.move(days: 7)
         case kVK_Return, kVK_ANSI_KeypadEnter: model.focusTick += 1
         default:
             if e.charactersIgnoringModifiers?.lowercased() == "t" { model.goToday() } else { return false }
         }
+        KeyFocus.shared.show(false)     // back to the calendar: Return writes the note again
         return true
     }
+
+    /// An unsaved anniversary keeps its page.
+    private func open(_ page: Overlay) { if model.anniversaryDraft == nil { model.overlay = page } }
 
     // MARK: hotkey ⌃⌥C
 

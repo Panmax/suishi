@@ -16,7 +16,7 @@ struct HoroscopeRow: View {
                             .rotationEffect(.degrees(model.horoscopeOpen ? 180 : 0))
                     }.contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(model.horoscopeOpen ? "收起运势" : "展开运势")
+                .buttonStyle(PaperButtonStyle(outset: CGSize(width: 6, height: 4))).help(model.horoscopeOpen ? "收起运势" : "展开运势")
                 .accessibilityLabel("\(model.sign)座运势，\(h.title)")
                 .accessibilityValue(model.horoscopeOpen ? "已展开" : "已收起")
                 if model.horoscopeOpen { detail(h).padding(.leading, 34) }

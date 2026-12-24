@@ -20,7 +20,7 @@ snapshot "$OUT/settings-themes.png" --overlay settings --palette celadon
 snapshot "$OUT/picker.png" --overlay picker --date 2027-03-01
 snapshot "$OUT/years.png" --overlay years
 snapshot "$OUT/weekno-dark.png" --dark --weekno --date 2026-11-28 --color 0 --note $'- [x] 给家里打电话\n- [x] 收好换季的衣服\n周末愉快！'
-snapshot "$OUT/horoscope.png" --date 2026-12-24 --sign 水瓶 --horoscope-open
+snapshot "$OUT/horoscope.png" --date 2026-12-24 --sign 水瓶 --horoscope-open --size 360x860
 snapshot "$OUT/leap.png" --date 2025-07-30
 snapshot "$OUT/large.png" --demo-notes --size 440x800 --note "$birthday" --date "$(date -v+7d +%Y-%m-%d)"
 day=(--demo-anniversaries --date 2027-09-06)

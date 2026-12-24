@@ -2,22 +2,22 @@ import AppKit
 import SwiftUI
 
 struct NoteEditor: View {
-    static let anchorID = "note-editor"
     @ObservedObject var model: AppModel
     let day: YMD
+    let height: CGFloat
     @State private var control = EditorControl()
     @State private var more = false
     @State private var carryover = false
 
     var body: some View {
-        VStack(spacing: 7) {
+        VStack(spacing: height < 80 ? 5 : 7) {
             NoteEditorHeader(model: model, header: model.editorHeader, day: day,
                              control: control, more: $more, carryover: $carryover)
             ZStack(alignment: .topLeading) {
                 ChecklistField(model: model, day: day, control: control, revision: model.notesRevision)
                 NotePlaceholder(model: model, header: model.editorHeader, day: day)
             }
-            .frame(height: 126)
+            .frame(height: height)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(T.work))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -33,8 +33,18 @@ struct NoteEditor: View {
                 control.pendingFocusDay = target
             }
         }
+        .onChange(of: more || carryover) { _, open in model.popoverOpen = open }
+        .onChange(of: model.overlay) { _, page in if page != .none { more = false; carryover = false } }
+        .onDisappear { model.popoverOpen = false }
         .onReceive(model.toggleChecklist) { _ in control.textView?.toggleList() }
+        .onReceive(model.checkLine) { _ in control.textView?.checkSelection() }
         .onReceive(model.undoChecklist) { redo in control.textView?.performUndo(redo: redo) }
+    }
+
+    /// Depends on the card only, never on the day, so the box holds still while dates change.
+    /// Tall panels show the whole day first, and only then give the note more lines.
+    static func height(card: CGFloat) -> CGFloat {
+        (min(126, max(58, card * 0.4 - 24)) + min(80, max(0, card - 520) * 0.5)).rounded()
     }
 }
 
@@ -93,8 +103,8 @@ private struct NoteEditorHeader: View {
                 Label("待办", systemImage: "checklist")
                     .font(.system(size: 12)).foregroundStyle(T.red).fixedSize()
                     .padding(.horizontal, 7).frame(height: 23).background(RoundedRectangle(cornerRadius: 6).fill(T.redSoft))
-            }.buttonStyle(.plain).disabled(!model.notesAvailable)
-                .help("添加待办，或将选中行在文字与待办之间切换（⇧⌘L）")
+            }.buttonStyle(.paper).disabled(!model.notesAvailable)
+                .help("添加待办，或将选中行在文字与待办之间切换（⇧⌘L），⇧⌘U 勾选光标所在行")
             if day >= model.today && list.hasReminder {
                 ReminderButton(model: model, reminders: model.reminders, day: day)
             }
@@ -111,7 +121,7 @@ private struct NoteEditorHeader: View {
                         } label: {
                             Label("为这天添加纪念日", systemImage: "bookmark")
                                 .font(.system(size: 12)).foregroundStyle(T.ink2)
-                        }.buttonStyle(.plain).disabled(!model.anniversaries.available)
+                        }.buttonStyle(PaperButtonStyle(radius: 6, outset: CGSize(width: 6, height: 4))).disabled(!model.anniversaries.available)
                     }.padding(14).frame(width: 196).background(T.card)
                 }
         }.frame(height: 23).fixedSize(horizontal: false, vertical: true)
@@ -164,7 +174,7 @@ private struct CarryoverPill: View {
                 pillContent("已处理", cleared: true)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.paper)
         .accessibilityLabel(prompt.map { "\($0.fullLabel)，点击查看或顺延到今天" } ?? "近期未完成待办已处理")
         .help(label + "：可在原日期直接勾掉，或顺延到今天")
         .popover(isPresented: $isPresented, arrowEdge: .top) {
@@ -177,7 +187,15 @@ private struct CarryoverPopover: View {
     @ObservedObject var model: AppModel
     let control: EditorControl
     @Binding var isPresented: Bool
-    @State private var slots: [AppModel.CarryoverItem] = []
+    @State private var slots: [AppModel.CarryoverItem]
+
+    // Filled before the popover appears, so keyboard focus has somewhere to land inside it.
+    init(model: AppModel, control: EditorControl, isPresented: Binding<Bool>) {
+        self.model = model
+        self.control = control
+        _isPresented = isPresented
+        _slots = State(initialValue: model.carryoverPrompt()?.allItems ?? [])
+    }
 
     private struct DisplayGroup: Identifiable {
         let day: YMD
@@ -261,7 +279,7 @@ private struct CarryoverPopover: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PaperButtonStyle(radius: 6, outset: CGSize(width: 6, height: 4)))
                     .accessibilityLabel("查看 \(group.title) 记录")
                     .help("跳转到 \(group.day.m)月\(group.day.d)日")
 
@@ -280,7 +298,7 @@ private struct CarryoverPopover: View {
                                     .frame(width: 20, height: 20)
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.paper)
                             .accessibilityLabel((done ? "恢复未完成，" : "在原日期标记完成，") + slot.bodyText)
                             .help(done ? "点击恢复为未完成" : "在原日期直接标记完成")
 
@@ -303,7 +321,7 @@ private struct CarryoverPopover: View {
                                         .padding(.vertical, 3)
                                         .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(T.redSoft))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.paper)
                                 .accessibilityLabel("移到今天，" + slot.bodyText)
                                 .help("从原日期移出并追加到今天")
                             }
@@ -330,7 +348,7 @@ private struct CarryoverPopover: View {
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(T.red)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PaperButtonStyle(radius: 6, outset: CGSize(width: 6, height: 4)))
                     .accessibilityLabel("全部移到今天，共 \(openCount) 项")
                 }
             }
@@ -352,9 +370,6 @@ private struct CarryoverPopover: View {
         .padding(14)
         .frame(width: 268)
         .background(T.card)
-        .onAppear {
-            slots = model.carryoverPrompt()?.allItems ?? []
-        }
     }
 }
 
@@ -380,6 +395,39 @@ private final class EditorControl {
     var pendingFocusDay: YMD?
 }
 
+/// Fades the last line while more of the note is below, except when writing: the caret may be on it.
+final class NoteScrollView: NSScrollView {
+    private let fade = CAGradientLayer()
+
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        updateFade()
+    }
+
+    override func layout() {
+        super.layout()
+        updateFade()
+    }
+
+    func updateFade() {
+        wantsLayer = true
+        guard let layer, let text = documentView, bounds.height > 0 else { return }
+        let more = text.frame.maxY - contentView.bounds.maxY > 8 && window?.firstResponder !== text
+        guard more else { layer.mask = nil; return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = layer.bounds
+        fade.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        let start = NSNumber(value: Double(max(0, 1 - min(20, bounds.height * 0.24) / bounds.height)))
+        fade.locations = [0, start, 1]
+        let down = layer.contentsAreFlipped()
+        fade.startPoint = CGPoint(x: 0.5, y: down ? 0 : 1)
+        fade.endPoint = CGPoint(x: 0.5, y: down ? 1 : 0)
+        layer.mask = fade
+        CATransaction.commit()
+    }
+}
+
 private struct ChecklistField: NSViewRepresentable {
     let model: AppModel
     let day: YMD
@@ -387,7 +435,7 @@ private struct ChecklistField: NSViewRepresentable {
     let revision: Int
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = NoteScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.scrollerStyle = .overlay
@@ -395,13 +443,8 @@ private struct ChecklistField: NSViewRepresentable {
         let view = ChecklistTextView(frame: .zero)
         view.configure()
         view.requiresExplicitFocus = true
-        view.onDayEdit = { [weak model, weak scroll] editedDay, text, summary in
+        view.onDayEdit = { [weak model] editedDay, text, summary in
             model?.setNote(editedDay, text: text, summary: summary, fromEditor: true)
-            // The detail card has its own scroll view. Moving only the inner caret
-            // can leave the new line below the card on compact panels.
-            if let scroll, scroll.visibleRect.height + 1 < scroll.bounds.height {
-                model?.revealEditor.send()
-            }
         }
         view.autoresizingMask = [.width]
         scroll.documentView = view
@@ -451,8 +494,19 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
 
     override func resignFirstResponder() -> Bool {
         let ok = super.resignFirstResponder()
-        if ok { allowFocus = false }
+        if ok { allowFocus = false; refreshFade() }
         return ok
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { refreshFade() }
+        return ok
+    }
+
+    /// The window changes its first responder only after these calls return.
+    private func refreshFade() {
+        DispatchQueue.main.async { [weak self] in (self?.enclosingScrollView as? NoteScrollView)?.updateFade() }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -674,6 +728,8 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
         guard isEditable, !hasMarkedText() else { return }
         breakUndoCoalescing()
         if redo { history.redo() } else { history.undo() }
+        // TextKit selects what it restored. The next key would then replace the whole task.
+        if selectedRange().length > 0 { setSelectedRange(NSRange(location: NSMaxRange(selectedRange()), length: 0)) }
     }
 
     func focusEnd() {
@@ -703,6 +759,22 @@ final class ChecklistTextView: NSTextView, NSTextStorageDelegate, NSTextViewDele
         replace(line.mark, with: line.done == true ? Checklist.open : Checklist.checked,
                 select: wasEditing ? selection : nil)
         scroll(origin)
+    }
+
+    /// Check the task at the caret, or every selected one. Mixed selections are completed first.
+    func checkSelection() {
+        guard isEditable, !hasMarkedText() else { return }
+        guard window?.firstResponder === self else { focusEnd(); return }
+        let selection = selectedRange()
+        let tasks = snapshot.lines(in: selection).filter { $0.done != nil }
+        guard let first = tasks.first, let last = tasks.last else { return }
+        let mark = tasks.contains { $0.done == false } ? Checklist.checked : Checklist.open
+        let span = NSUnionRange(first.range, last.range)
+        let result = NSMutableString(string: snapshot.text.substring(with: span))
+        for task in tasks {
+            result.replaceCharacters(in: NSRange(location: task.start - span.location, length: Checklist.width), with: mark)
+        }
+        replace(span, with: result as String, select: selection)
     }
 
     func toggleList() {
