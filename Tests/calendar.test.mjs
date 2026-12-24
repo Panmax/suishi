@@ -58,7 +58,8 @@ test('在线数据：新一年的通知发布后无需更新 App 即可生效', 
   assert.equal(r.coverage, 2028);
   const jan = cellsOf(2028, 1);
   assert.equal(jan[1].hol, 'off'); assert.equal(jan[8].hol, 'work'); assert.equal(jan[4].hol, '');
-  assert.match(day(2027, 12, 20).hol.map(x => x[0]).join(''), /元旦 · 1月1日–1月3日，共 3 天/);
+  assert.equal(day(2027, 12, 20).hol.map(x => x[0]).join(''), '元旦 · 12 天后，放 3 天');
+  assert.equal(day(2027, 12, 20).holTip, '元旦 1月1日–1月3日，共 3 天');
   assert.equal(range(2028, 1, 1, 2028, 1, 9).work, 5);      // 1/4–1/7 + 1/8 调休
   useOnline(false);
   assert.equal(cellsOf(2028, 1)[1].hol, '');
@@ -234,19 +235,20 @@ test('跨年元旦与单日假期：跨年总天数一致、内置与在线边�
         const cDec = cellsOf(y, 12)[31];
         const cJan = cellsOf(y + 1, 1)[1];
         if (cDec.hol === 'off' && cJan.hol === 'off') {
-          const hDec = day(y, 12, 31).hol.map(x => x[0]).join('');
-          const hJan = day(y + 1, 1, 1).hol.map(x => x[0]).join('');
+          const hDec = day(y, 12, 31).holTip;
+          const hJan = day(y + 1, 1, 1).holTip;
           const lenDec = (hDec.match(/共 (\d+) 天/) || [])[1];
           const lenJan = (hJan.match(/共 (\d+) 天/) || [])[1];
+          assert.ok(lenDec, `${y}-12-31 缺少天数: ${hDec}`);
           assert.equal(lenDec, lenJan, `${y}-12-31 (${hDec}) vs ${y + 1}-01-01 (${hJan}) [online=${online}]`);
         }
-        const hNewYear = day(y + 1, 1, 1).hol.map(x => x[0]).join('');
+        const hNewYear = day(y + 1, 1, 1).holTip;
         assert.doesNotMatch(hNewYear, /(\d+月\d+日)–\1/, `${y + 1}-01-01 单日不应写成区间: ${hNewYear}`);
       }
       // 2023-12-30..2024-01-01 跨内置与在线年份边界也必须完整合并为 3 天
-      assert.match(day(2023, 12, 31).hol.map(x => x[0]).join(''), /12月30日–1月1日，共 3 天/);
-      assert.match(day(2024, 1, 1).hol.map(x => x[0]).join(''), /12月30日–1月1日，共 3 天/);
-      assert.match(day(2025, 1, 1).hol.map(x => x[0]).join(''), /（1月1日，共 1 天）/);
+      assert.match(day(2023, 12, 31).holTip, /12月30日–1月1日，共 3 天/);
+      assert.match(day(2024, 1, 1).holTip, /12月30日–1月1日，共 3 天/);
+      assert.match(day(2025, 1, 1).holTip, / 1月1日，共 1 天$/);
     }
     // 模拟未来周一元旦（2028-12-30..2029-01-01 连休 3 天）
     const sim = JSON.parse(ONLINE);
@@ -261,9 +263,68 @@ test('跨年元旦与单日假期：跨年总天数一致、内置与在线边�
       { date: '2029-10-01', name: '国庆节', off: true },
     ] };
     S.setHolidayData(JSON.stringify(sim));
-    assert.match(day(2028, 12, 31).hol.map(x => x[0]).join(''), /12月30日–1月1日，共 3 天/);
-    assert.match(day(2029, 1, 1).hol.map(x => x[0]).join(''), /12月30日–1月1日，共 3 天/);
+    assert.match(day(2028, 12, 31).holTip, /12月30日–1月1日，共 3 天/);
+    assert.match(day(2029, 1, 1).holTip, /12月30日–1月1日，共 3 天/);
   } finally {
     useOnline(false);
   }
+});
+
+const horoscope = (sign, y, m, d) => JSON.parse(S.horoscope(sign, y, m, d));
+const SIGNS = JSON.parse(S.signs());
+
+test('星座起止日期与每日详情里的星座一致，且首尾相接', () => {
+  assert.equal(SIGNS.length, 12);
+  for (const [i, { n, span }] of SIGNS.entries()) {
+    const [a, b] = span.split('–').map(x => x.split('/').map(Number));
+    assert.ok(day(2026, ...a).gz.endsWith(`${n}座`), `${n} ${a}`);
+    assert.ok(day(2026, ...b).gz.endsWith(`${n}座`), `${n} ${b}`);
+    const next = new Date(Date.UTC(2026, b[0] - 1, b[1] + 1));
+    assert.equal(SIGNS[(i + 1) % 12].span.split('–')[0], `${next.getUTCMonth() + 1}/${next.getUTCDate()}`);
+  }
+});
+
+test('星座运势使用当天正午真实的月亮位置', () => {
+  // Reference values from PyEphem: geocentric, equinox of date, 12:00 Beijing time.
+  const reference = [
+    [[1935, 2, 23], '天秤'],
+    [[1961, 11, 28], '狮子'],
+    [[1994, 11, 7], '摩羯'],
+    [[2021, 5, 3], '水瓶'],
+    [[2039, 6, 5], '天蝎'],
+    [[2050, 8, 27], '射手'],
+    [[2059, 10, 22], '金牛'],
+  ];
+  for (const [ymd, moon] of reference) assert.match(horoscope('白羊', ...ymd).basis, new RegExp(`^月亮在${moon}座`), ymd.join('-'));
+});
+
+test('星座运势在支持的年份内都完整，同一天结果固定，次日通常不同', () => {
+  let same = 0, total = 0;
+  for (const y of [1901, 1950, 2026, 2099]) for (const { n } of SIGNS) {
+    let last = '';
+    for (let i = 1; i <= 365; i += 1) {
+      const t = new Date(Date.UTC(y, 0, i)), args = [n, y, t.getUTCMonth() + 1, t.getUTCDate()];
+      const r = horoscope(...args);
+      assert.ok(r.title && r.text && r.text.length <= 18 && r.basis, args.join());
+      assert.deepEqual(r.scores.map(s => s.n), ['感情', '工作', '财运']);
+      assert.ok(r.scores.every(s => Number.isInteger(s.v) && s.v >= 1 && s.v <= 5), args.join());
+      same += r.title === last; total++; last = r.title;
+    }
+  }
+  assert.deepEqual(horoscope('水瓶', 2026, 12, 24), horoscope('水瓶', 2026, 12, 24));
+  assert.ok(same / total < 0.05, `相邻两天重复 ${same}/${total}`);
+});
+
+test('节气与假期两行只写天数，日期和背景在悬停提示里', () => {
+  useOnline(true);
+  const line = segs => segs.map(x => x[0]).join('');
+  const a = day(2026, 12, 24);
+  assert.equal(line(a.jq), '小寒 · 12 天后'); assert.equal(a.jqTip, '小寒 1月5日，上一节气冬至');
+  assert.equal(line(a.hol), '元旦 · 8 天后，放 3 天'); assert.equal(a.holTip, '元旦 1月1日–1月3日，共 3 天');
+  const b = day(2026, 12, 22);
+  assert.equal(line(b.jq), '今日冬至，小寒 14 天后'); assert.equal(b.jqTip, '小寒 1月5日');
+  const c = day(2026, 10, 5);
+  assert.equal(line(c.hol), '正在放国庆节假，还剩 3 天'); assert.equal(c.holTip, '国庆节 10月1日–10月7日，共 7 天');
+  assert.equal(day(2028, 3, 1).holTip, '通常前一年 11 月发布，发布后自动同步');
+  assert.equal(day(1995, 3, 1).holTip, '收录 2001 年起的放假安排');
 });

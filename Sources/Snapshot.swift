@@ -4,7 +4,7 @@ import SwiftUI
 /// Off-screen renderer used for self-tests and README screenshots.
 /// Never touches the user's data: notes and settings go to a throw-away directory / defaults suite.
 ///   Suishi --snapshot out.png [--date 2027-02-05] [--range 2027-01-29] [--overlay settings|notes|picker|years] [--update-preview 1.3.1|none]
-///          [--dark] [--weekno] [--no-huangli] [--demo-notes] [--note 文字 [--color 1-5]] [--size 360x720] [--palette xuan]
+///          [--dark] [--weekno] [--no-huangli] [--sign 水瓶 [--horoscope-open]] [--demo-notes] [--note 文字 [--color 1-5]] [--size 360x720] [--palette xuan]
 enum Snapshot {
     static func run(_ args: [String]) -> Never {
         func val(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
@@ -26,6 +26,8 @@ enum Snapshot {
         if args.contains("--weekno") { model.weekNo = true }
         if let p = val("--palette") { model.paletteID = p }
         if args.contains("--no-huangli") { model.huangli = false }
+        if let s = val("--sign") { model.sign = s }
+        if args.contains("--horoscope-open") { model.horoscopeOpen = true }
         if args.contains("--demo-notes") {
             let t = YMD.today
             model.setNote(t.adding(days: 7), text: "平安夜聚餐 · 订位 18:30\n记得带礼物", color: 1)

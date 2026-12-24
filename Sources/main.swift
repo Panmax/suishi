@@ -114,6 +114,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
+        // Opening the panel doesn't activate the app, and AppKit hides tooltips of inactive apps by default.
+        panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.delegate = self
         let host = NSHostingView(rootView: RootView(model: model))
         host.sizingOptions = []    // window and content size are both controlled by the saved panel size

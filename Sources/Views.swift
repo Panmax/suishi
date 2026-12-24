@@ -475,8 +475,9 @@ struct DayView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 5) {
-                    InfoRow(k: "节气", v: segText(dd.jq))
-                    InfoRow(k: "假期", v: segText(dd.hol))
+                    InfoRow(k: "节气", v: segText(dd.jq)).help(dd.jqTip)
+                    InfoRow(k: "假期", v: segText(dd.hol)).help(dd.holTip)
+                    HoroscopeRow(model: model, day: day)
                 }
                 .padding(.top, 10)
 
@@ -504,7 +505,7 @@ struct InfoRow: View {
             Text(k).foregroundStyle(T.mute).frame(width: 26, alignment: .leading)
             v.foregroundStyle(T.ink2).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.system(size: 11.5))
+        .font(.system(size: 11.5)).contentShape(Rectangle())
     }
 }
 
@@ -997,6 +998,11 @@ struct SettingsOverlay: View {
                     toggle("显示周数", "ISO 周，日历左侧一列", $model.weekNo)
                     sep
                     toggle("显示黄历宜忌", "宜、忌、冲煞、星宿", $model.huangli)
+                    sep
+                    ChoiceRow(title: "星座运势", options: [("", "不显示")] + model.engine.signs.map { ($0.n, "\($0.n)座　\($0.span)") },
+                              selection: $model.sign)
+                    Text("每天一句，按月亮的位置在本机推算，仅供娱乐")
+                        .font(.system(size: 10.5)).foregroundStyle(T.mute).frame(maxWidth: .infinity, alignment: .leading).padding(.top, -8).padding(.bottom, 9)
                     sep
                     toggle("显示洋节", "情人节、母亲节、圣诞节等", $model.intl)
                     sep

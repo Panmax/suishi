@@ -80,7 +80,7 @@ struct MonthData: Decodable {
 struct Chip: Decodable, Hashable { let t: String, k: String }
 struct DayData: Decodable {
     let header: String, rel: String, lunar: String, size: String, gz: String
-    let chips: [Chip], jq: [[String]], hol: [[String]], yi: [String], ji: [String], extra: String
+    let chips: [Chip], jq: [[String]], jqTip: String, hol: [[String]], holTip: String, yi: [String], ji: [String], extra: String
 }
 struct RangeData: Decodable { let a: String, b: String, years: String, span: Int, total: Int, work: Int }
 struct LabelData: Decodable { let day: String, full: String, week: String, hol: String }
@@ -88,6 +88,11 @@ struct NoteMeta: Decodable { let rel: String, lunar: String }
 struct YearEvent: Decodable, Hashable { let n: String, m: Int, d: Int, w: String; let main: Bool?; let off: Bool? }
 struct MonthTag: Decodable, Hashable { let t: String, off: Bool }
 struct YearEvents: Decodable { let gz: String, fest: [YearEvent], terms: [YearEvent], months: [MonthTag] }
+struct Sign: Decodable { let n: String, span: String }
+struct Horoscope: Decodable {
+    struct Score: Decodable { let n: String, v: Int }
+    let title: String, text: String, scores: [Score], basis: String
+}
 struct HolidayInfo: Decodable { let years: [Int]?; let coverage: Int; let updated: String? }
 
 /// Runs lunar-javascript (MIT) + shim.js inside JavaScriptCore.
@@ -97,6 +102,8 @@ final class LunarEngine {
     private var monthCache: [String: MonthData] = [:]
     private var lastDay: (day: YMD, today: YMD, data: DayData)?
     private var yearCache: [Int: YearEvents] = [:]
+    private var lastHoroscope: (sign: String, day: YMD, data: Horoscope)?
+    private(set) lazy var signs: [Sign] = call("signs", []) ?? []
     private var noteMetaCache: (today: YMD, items: [YMD: NoteMeta]) = (YMD(0, 0, 0), [:])
 
     init() {
@@ -153,6 +160,12 @@ final class LunarEngine {
         if let lastDay, lastDay.day == d, lastDay.today == today { return lastDay.data }
         let data: DayData? = call("day", [d.y, d.m, d.d])
         if let data { lastDay = (d, today, data) }
+        return data
+    }
+    func horoscope(_ sign: String, _ d: YMD) -> Horoscope? {
+        if let c = lastHoroscope, c.sign == sign, c.day == d { return c.data }
+        let data: Horoscope? = call("horoscope", [sign, d.y, d.m, d.d])
+        if let data { lastHoroscope = (sign, d, data) }
         return data
     }
     func range(_ a: YMD, _ b: YMD) -> RangeData? { call("range", [a.y, a.m, a.d, b.y, b.m, b.d]) }

@@ -9,6 +9,64 @@ var SUISHI = (function () {
   var INTL = { '情人节': 1, '愚人节': 1, '平安夜': 1, '圣诞节': 1, '母亲节': 1, '父亲节': 1, '感恩节': 1 };
   var LUNAR_FEST = { '1-1': '春节', '1-15': '元宵节', '2-2': '龙抬头', '5-5': '端午节', '7-7': '七夕', '7-15': '中元节',
     '8-15': '中秋节', '9-9': '重阳节', '12-8': '腊八节' };
+  // Zodiac order, with the same date boundaries as lunar-javascript's getXingZuo().
+  var SIGNS = [['白羊', '3/21–4/19'], ['金牛', '4/20–5/20'], ['双子', '5/21–6/21'], ['巨蟹', '6/22–7/22'],
+    ['狮子', '7/23–8/22'], ['处女', '8/23–9/22'], ['天秤', '9/23–10/23'], ['天蝎', '10/24–11/22'],
+    ['射手', '11/23–12/21'], ['摩羯', '12/22–1/19'], ['水瓶', '1/20–2/18'], ['双鱼', '2/19–3/20']];
+  // The Moon's house counted from the reader's sign (whole signs): theme, [感情, 工作, 财运] out of 5, and one text per
+  // 10° of the house (at most 18 characters, so it stays on one line in the smallest panel). The Moon moves about 13° a day, so consecutive days nearly always read differently.
+  var HOUSES = [
+    ['自我', [4, 4, 3], [
+      ['精神头足，先做最想做的事', '惦记最久的那件，往前提一提。'],
+      ['照自己的节奏来', '别人的意见可以听，不必都接。'],
+      ['说出你想要的', '含糊着等对方猜，多半会等空。']]],
+    ['钱物', [3, 3, 4], [
+      ['把账理一理，心里就踏实', '先停掉用不上的订阅，省下来看得见。'],
+      ['慢慢挑，才合心意', '先比较再下单，冲动买的容易闲置。'],
+      ['别先给自己打折', '谈报酬时，摆出做过的事最有用。']]],
+    ['沟通', [3, 4, 3], [
+      ['消息多，先回要紧的', '挑三条先回，其余的集中处理。'],
+      ['出门走走，换换思路', '坐着想不通的事，聊几句可能就通了。'],
+      ['把话写下来再发', '发之前读一遍，少一次来回解释。']]],
+    ['家', [4, 2, 3], [
+      ['早点回家', '做顿饭，或安静待着，力气就回来了。'],
+      ['给家里打个电话', '不用有事才联系，问问近况就好。'],
+      ['收拾一个角落就够了', '理好一张桌子，心也跟着定下来。']]],
+    ['玩乐与恋爱', [5, 3, 3], [
+      ['玩得认真一点', '留一段不谈正事的时间，看场电影。'],
+      ['喜欢就表现出来', '夸一句、约一次，都比藏着好。'],
+      ['灵感来了先记下', '先写个粗糙版本，好不好以后再说。']]],
+    ['日常', [2, 4, 3], [
+      ['把小事清掉', '一件一件划掉，比盯着大目标发愁管用。'],
+      ['按时吃饭，早点睡', '忙到点就停一停，走动几步再继续。'],
+      ['细节上多看一眼', '交出去前核对数字和日期，省得返工。']]],
+    ['伴侣与合作', [5, 3, 3], [
+      ['先听完，再表态', '分歧往往没有想的那么大。'],
+      ['找个搭档一起做', '说清各自负责什么，合作会很舒服。'],
+      ['让一步，不算输', '先认下自己那部分，对方也会松口。']]],
+    ['信任与共享', [3, 3, 2], [
+      ['大额支出先放一晚', '看清条款再答应，晚一天通常不碍事。'],
+      ['找信得过的人聊聊', '心事说出来，不必一个人消化。'],
+      ['该翻篇的，就翻篇', '腾出来的地方，留给新的事。']]],
+    ['学习与远方', [3, 4, 3], [
+      ['学点新东西', '翻开那本一直没看的书，会有收获。'],
+      ['把眼光放远一点', '半年后不在意的事，现在也不必纠结。'],
+      ['把旅行排进日历', '先定日期，哪怕只是周末去趟邻市。']]],
+    ['事业', [2, 5, 4], [
+      ['站到前面去', '该汇报就汇报，该署名就署名。'],
+      ['先攻最难的那件', '难的做完，剩下的都算轻松。'],
+      ['答应之前先看日程', '能做的接下来，做不完的早点说。']]],
+    ['朋友', [4, 4, 4], [
+      ['去见见朋友', '久没联系的人，发句问候就能接上。'],
+      ['计划说出来，有人搭把手', '得了帮忙，别忘了道声谢。'],
+      ['许个长一点的愿', '写成一句话，再定下第一步。']]],
+    ['独处', [3, 2, 2], [
+      ['允许自己慢下来', '少排一件事，发会儿呆不算浪费。'],
+      ['留点时间给自己', '不想去的局，可以婉拒。'],
+      ['收个尾，准备重新出发', '没做完的先列成清单，过两天再动手。']]]
+  ];
+  // The Sun stays about a month in one house and lifts the area that house rules (index into the scores).
+  var SUN_LIFT = { 2: 2, 5: 0, 6: 1, 7: 0, 8: 2, 10: 1 };
   var opts = { intl: true, xiaonian: 'north' };
   // Per-day derived values (plain strings/flags only — caching lunar-javascript objects costs ~3 MB per month).
   var cache = {}, cacheSize = 0, CACHE_MAX = 4000;
@@ -118,7 +176,30 @@ var SUISHI = (function () {
     var w = weekday(y, m, d); return w !== 0 && w !== 6;
   }
 
+  // Geocentric ecliptic longitudes in degrees at noon, Beijing time.
+  function longitudes(y, m, d) {
+    var days = Solar.fromYmdHms(y, m, d, 12, 0, 0).getJulianDay() - 8 / 24 - 2451545;
+    var t = (days + ShouXingUtil.dtT(days)) / 36525;
+    function deg(rad) { return ((rad * 180 / Math.PI) % 360 + 360) % 360; }
+    return { sun: deg(ShouXingUtil.saLon(t, -1)), moon: deg(ShouXingUtil.mLon(t, -1) + ShouXingUtil.nutationLon2(t)) };
+  }
+
   return {
+    signs: function () { return JSON.stringify(SIGNS.map(function (s) { return { n: s[0], span: s[1] }; })); },
+
+    // For entertainment, but reproducible: the same sign and date always give the same reading, offline.
+    horoscope: function (sign, y, m, d) {
+      var own = SIGNS.map(function (s) { return s[0]; }).indexOf(sign), lon = longitudes(y, m, d);
+      function house(deg) { return (Math.floor(deg / 30) - own + 12) % 12 + 1; }
+      var moon = house(lon.moon), h = HOUSES[moon - 1], text = h[2][Math.floor(lon.moon % 30 / 10)];
+      var lift = SUN_LIFT[house(lon.sun)];
+      return JSON.stringify({
+        title: text[0], text: text[1],
+        scores: ['感情', '工作', '财运'].map(function (n, i) { return { n: n, v: Math.min(5, h[1][i] + (i === lift ? 1 : 0)) }; }),
+        basis: '月亮在' + SIGNS[Math.floor(lon.moon / 30)][0] + '座，' + sign + '座的第 ' + moon + ' 宫（' + h[0] + '）'
+      });
+    },
+
     // json: contents of data/holidays.json → returns { years: [...], coverage }
     setHolidayData: function (json) {
       var data = JSON.parse(json), next = {};
@@ -171,20 +252,24 @@ var SUISHI = (function () {
 
       var nj = L.getNextJieQi(true), njd = sYmd(nj.getSolar()), pj = L.getPrevJieQi(false);
       var jq = it.jq
-        ? [['今日' + it.jq + '，下一节气' + nj.getName() + '（' + md(njd) + '，' + diff(self, njd) + ' 天后）', '']]
-        : [[nj.getName() + ' · ' + md(njd) + '，还有 ', ''], [String(diff(self, njd)), 'em'], [' 天', ''], ['（上一节气' + pj.getName() + '）', 'mute']];
+        ? [['今日' + it.jq + '，' + nj.getName() + ' ', '']] : [[nj.getName() + ' · ', '']];
+      jq.push([String(diff(self, njd)), 'em'], [' 天后', '']);
+      // Dates and context go to the tooltip, the row itself only counts days.
+      var jqTip = nj.getName() + ' ' + md(njd) + (it.jq ? '' : '，上一节气' + pj.getName());
 
       var blocks = holidayBlocks(y).filter(function (b) { return diff(self, b.end) >= 0; });
       var cov = coverage(), pending = y > cov ? y : (y + 1 > cov ? y + 1 : 0);
-      var hol = [[pending ? pending + ' 年放假安排尚未公布（通常前一年 11 月发布，发布后自动同步）'
-        : !hasData(y) ? '暂无 ' + y + ' 年的放假数据（收录 2001 年起）' : '暂无已公布的放假安排', 'mute']];
+      var hol = [[pending ? pending + ' 年放假安排尚未公布'
+        : !hasData(y) ? '暂无 ' + y + ' 年的放假数据' : '暂无已公布的放假安排', 'mute']];
+      var holTip = pending ? '通常前一年 11 月发布，发布后自动同步' : !hasData(y) ? '收录 2001 年起的放假安排' : '';
       if (blocks.length) {
         var b = blocks[0], span = md(b.start) + (b.len > 1 ? '–' + md(b.end) : '');
         if (diff(b.start, self) >= 0) {
-          hol = [['正在放' + b.name + '假（' + span + '，共 ' + b.len + ' 天），还剩 ', ''], [String(diff(self, b.end) + 1), 'em'], [' 天', '']];
+          hol = [['正在放' + b.name + '假，还剩 ', ''], [String(diff(self, b.end) + 1), 'em'], [' 天', '']];
         } else {
-          hol = [[b.name + ' · ' + span + '，共 ' + b.len + ' 天，还有 ', ''], [String(diff(self, b.start)), 'em'], [' 天', '']];
+          hol = [[b.name + ' · ', ''], [String(diff(self, b.start)), 'em'], [' 天后，放 ' + b.len + ' 天', '']];
         }
+        holTip = b.name + ' ' + span + '，共 ' + b.len + ' 天';
       }
       var lmObj = LunarMonth.fromYm(L.getYear(), L.getMonth());
       return JSON.stringify({
@@ -193,7 +278,7 @@ var SUISHI = (function () {
         lunar: it.monthName + it.dayName,
         size: lmObj ? (lmObj.getDayCount() === 30 ? '月大' : '月小') : '',
         gz: L.getYearInGanZhi() + '年 ' + L.getMonthInGanZhi() + '月 ' + L.getDayInGanZhi() + '日 · 属' + L.getYearShengXiao() + ' · ' + L.getSolar().getXingZuo() + '座',
-        chips: chips, jq: jq, hol: hol,
+        chips: chips, jq: jq, jqTip: jqTip, hol: hol, holTip: holTip,
         yi: L.getDayYi().slice(0, 8), ji: L.getDayJi().slice(0, 8),
         extra: '冲' + L.getDayChongDesc() + ' · 煞' + L.getDaySha() + ' · ' + L.getXiu() + '宿' + L.getXiuLuck() + ' · ' + L.getDayNaYin()
       });

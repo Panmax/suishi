@@ -345,6 +345,9 @@ final class AppModel: ObservableObject {
     @Published var paletteID: String { didSet { save("palette", paletteID); T.palette = Palette.named(paletteID); objectWillChange.send() } }
     @Published var weekNo: Bool { didSet { save("weekNo", weekNo) } }
     @Published var huangli: Bool { didSet { save("huangli", huangli) } }
+    /// 星座运势 for this sign (as named in shim.js). Empty = not shown.
+    @Published var sign: String { didSet { save("sign", sign) } }
+    @Published var horoscopeOpen = false
     @Published var intl: Bool { didSet { save("intl", intl); syncEngine() } }
     @Published var xiaonian: String { didSet { save("xiaonian", xiaonian); syncEngine() } }
     @Published var menuStyle: MenuBarStyle { didSet { save("menuStyle", menuStyle.rawValue); onMenuChange?() } }
@@ -421,6 +424,7 @@ final class AppModel: ObservableObject {
         T.palette = Palette.named(ud.string(forKey: "palette") ?? "xuan")
         weekNo = ud.object(forKey: "weekNo") as? Bool ?? false
         huangli = ud.object(forKey: "huangli") as? Bool ?? true
+        sign = ud.string(forKey: "sign") ?? ""
         intl = ud.object(forKey: "intl") as? Bool ?? true
         xiaonian = ud.string(forKey: "xiaonian") ?? "north"
         // Older releases never persisted their default. Pin the new default before
