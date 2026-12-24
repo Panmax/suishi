@@ -124,11 +124,16 @@ import SwiftUI
         sub.cancel()
 
         // H3.4: Switching day during IME markedText commits cleanly to old day without polluting new day
+        let nextText = model.note(nextDay)?.t
         reusedField?.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0), replacementRange: repl)
         model.select(nextDay)
         host.layoutSubtreeIfNeeded()
+        // As above, the new day may arrive a moment later on a slow machine.
+        settle("组词中切日") { editor(host)?.currentLoadedDay == nextDay }
         check(reusedField?.hasMarkedText() == false && reusedField?.string.hasPrefix("- [x] 明天第1项") == true,
               "组词中切换日期先结束旧日组词，新日期准确加载自身内容")
+        check(model.note(YMD(2026, 11, 28))?.t.hasSuffix("甲乙丙pin") == true && model.note(nextDay)?.t == nextText,
+              "未上屏的拼音留在旧日期，不写进新日期")
     }
 
     static func run(check: (Bool, String) -> Void) {
