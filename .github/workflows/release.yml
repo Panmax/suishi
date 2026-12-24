@@ -18,6 +18,11 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "BUILD_NUMBER=${{ github.run_number }}" >> "$GITHUB_ENV"
           VERSION="$VERSION" BUILD_NUMBER="${{ github.run_number }}" ARCHS="arm64 x86_64" ./build.sh
+      # same checks as ci.yml: a failure stops the release before anything is packaged, signed or published
+      - name: iCloud sync self-test (two simulated Macs)
+        run: './scripts/run-isolated.sh "build/岁时.app" --selftest-sync'
+      - name: Local reminders (isolated notification center)
+        run: bash Tests/run-reminders.sh
       - name: Package (DMG with install guide + zip)
         run: |
           VERSION="$VERSION" ./scripts/make-dmg.sh
