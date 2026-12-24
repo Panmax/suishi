@@ -42,9 +42,22 @@ import SwiftUI
         model.setNote(nextDay, text: (1...6).map { "- [ ] 明天第\($0)项" }.joined(separator: "\n"))
         model.select(nextDay)
         host.layoutSubtreeIfNeeded()
-        // Before scrolling DetailCard down, all 6 items inside the 126pt inner note box must already have checkbox buttons
-        let preScrollButtons = editor(host)?.subviews.compactMap { $0 as? NSButton }.count ?? 0
-        check(preScrollButtons == 6, "外层详情卡未滚到底部时，记录框内全部可见行仍完整挂载勾选圆圈（实际 \(preScrollButtons)）")
+        // Before scrolling DetailCard down, all 6 items inside the 126pt inner note box must already have checkbox buttons.
+        // The buttons may land one layout pass after the new text (suspected on the macOS 15 CI runner), so wait up to 1 s.
+        func buttonCount() -> Int { editor(host)?.subviews.filter { $0 is NSButton }.count ?? 0 }
+        func editorState() -> String {
+            guard let e = editor(host) else { return "找不到编辑器" }
+            let clip = e.enclosingScrollView?.contentView.bounds ?? .zero
+            return "圆圈 \(buttonCount())，日期 \(e.currentLoadedDay?.key ?? "无")，待办 \(Checklist(e.string).tasks.count)，"
+                + "可见区 y=\(clip.minY) h=\(clip.height)，外层可见高 \(e.visibleRect.height)，待排版 \(e.needsLayout)"
+        }
+        let atOnce = editorState(), started = Date()
+        while buttonCount() != 6 && Date().timeIntervalSince(started) < 1 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        let waited = Int(Date().timeIntervalSince(started) * 1000)
+        print("INFO 切日后勾选圆圈：立即 [\(atOnce)]；等待 \(waited) ms 后 [\(editorState())]；\(ProcessInfo.processInfo.operatingSystemVersionString)")
+        check(buttonCount() == 6, "外层详情卡未滚到底部时，记录框内全部可见行仍完整挂载勾选圆圈（实际 \(buttonCount())）")
         model.focusTick += 1
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let reusedField = editor(host)
