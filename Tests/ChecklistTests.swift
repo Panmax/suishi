@@ -43,26 +43,37 @@ import SwiftUI
         model.select(nextDay)
         host.layoutSubtreeIfNeeded()
         // Before scrolling DetailCard down, all 6 items inside the 126pt inner note box must already have checkbox buttons.
-        // The buttons may land one layout pass after the new text (suspected on the macOS 15 CI runner), so wait up to 1 s.
+        // SwiftUI may apply the new day after layoutSubtreeIfNeeded returns (about 50 ms on the macOS 15 CI runner).
         func buttonCount() -> Int { editor(host)?.subviews.filter { $0 is NSButton }.count ?? 0 }
         func editorState() -> String {
             guard let e = editor(host) else { return "找不到编辑器" }
             let clip = e.enclosingScrollView?.contentView.bounds ?? .zero
+            let outer = e.enclosingScrollView?.enclosingScrollView?.contentView.bounds.minY
             return "圆圈 \(buttonCount())，日期 \(e.currentLoadedDay?.key ?? "无")，待办 \(Checklist(e.string).tasks.count)，"
-                + "可见区 y=\(clip.minY) h=\(clip.height)，外层可见高 \(e.visibleRect.height)，待排版 \(e.needsLayout)"
+                + "可见区 y=\(clip.minY) h=\(clip.height)，外层可见高 \(e.visibleRect.height)，外层滚动 y=\(outer.map { "\($0)" } ?? "无")，"
+                + "聚焦 \(panel.firstResponder === e)，待排版 \(e.needsLayout)"
         }
-        let atOnce = editorState(), started = Date()
-        while buttonCount() != 6 && Date().timeIntervalSince(started) < 1 {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        /// Waits up to 1 s for a slow machine, and logs the state before and after so a CI failure explains itself.
+        func settle(_ label: String, until done: () -> Bool) {
+            let atOnce = editorState(), started = Date()
+            while !done() && Date().timeIntervalSince(started) < 1 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
+            let waited = Int(Date().timeIntervalSince(started) * 1000)
+            print("INFO \(label)：起初 [\(atOnce)]；等待 \(waited) ms 后 [\(editorState())]；\(ProcessInfo.processInfo.operatingSystemVersionString)")
         }
-        let waited = Int(Date().timeIntervalSince(started) * 1000)
-        print("INFO 切日后勾选圆圈：立即 [\(atOnce)]；等待 \(waited) ms 后 [\(editorState())]；\(ProcessInfo.processInfo.operatingSystemVersionString)")
+        settle("切日后勾选圆圈") { buttonCount() == 6 }
         check(buttonCount() == 6, "外层详情卡未滚到底部时，记录框内全部可见行仍完整挂载勾选圆圈（实际 \(buttonCount())）")
         model.focusTick += 1
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        func revealed() -> Bool {
+            guard let e = editor(host) else { return false }
+            return e.visibleRect.height >= 125 && panel.firstResponder === e
+        }
+        settle("切日后按回车 0.3 秒", until: revealed)
         let reusedField = editor(host)
         check(reusedField === field, "切换选中日期复用同一编辑器视图，不销毁重建")
-        check((reusedField?.visibleRect.height ?? 0) >= 125 && panel.firstResponder === reusedField,
+        check(revealed(),
               "最小高度面板切日后按回车稳定滚出完整记录框并聚焦")
 
         // H2.2: Clicking checkbox when NOT editing keeps non-editing focus (Esc stays free) while Cmd+Z undoes
